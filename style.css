@@ -1,0 +1,237 @@
+@import "leaflet/dist/leaflet.css";
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f7f7f8;
+  color: #151515;
+  font:
+    15px "Helvetica Neue",
+    Arial,
+    sans-serif;
+}
+header,
+nav,
+.row,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  padding: 16px 4%;
+  background: white;
+  border-bottom: 1px solid #ddd;
+  justify-content: space-between;
+}
+main {
+  margin: 32px 4%;
+}
+h1 {
+  font-size: clamp(32px, 4vw, 60px);
+  letter-spacing: -0.06em;
+  margin: 0 0 20px;
+}
+h2 {
+  letter-spacing: -0.04em;
+}
+button,
+input,
+select,
+a {
+  font: inherit;
+  color: inherit;
+  padding: 11px 14px;
+  border: 1px solid #ddd;
+  background: white;
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: 4px;
+}
+button:hover,
+a:hover,
+.active {
+  border-color: #ff4f00;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.primary,
+.pin {
+  background: #ff4f00;
+  color: #111;
+  border-color: #ff4f00;
+  font-weight: bold;
+}
+nav button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+}
+section,
+article,
+footer,
+dialog {
+  background: white;
+  border: 1px solid #ddd;
+  padding: 20px;
+}
+section {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 20px;
+}
+section button {
+  text-align: left;
+  border: 0;
+  border-left: 1px solid #ddd;
+}
+strong {
+  display: block;
+  font-size: 40px;
+  letter-spacing: -0.05em;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 53% 47%;
+  margin: 16px 0;
+  background: white;
+  border: 1px solid #ddd;
+}
+.scroll,
+#map {
+  height: 52vh;
+  overflow: auto;
+}
+#map {
+  z-index: 0;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+td,
+th {
+  padding: 13px;
+  border-bottom: 1px solid #ddd;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: white;
+}
+tr {
+  cursor: pointer;
+}
+tr:hover,
+.checked {
+  background: #f7f7f8;
+}
+small,
+label {
+  display: block;
+  color: #555;
+  margin: 5px 0;
+}
+input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  accent-color: #ff4f00;
+}
+.pin {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 2px solid white;
+  border-radius: 50%;
+}
+.black {
+  background: #151515;
+  color: white;
+}
+dialog {
+  width: min(94%, 560px);
+}
+dialog::backdrop {
+  background: #0006;
+}
+form {
+  display: grid;
+  gap: 10px;
+}
+label input {
+  display: block;
+  width: 100%;
+}
+article {
+  margin: 10px 0;
+}
+footer {
+  position: sticky;
+  bottom: 0;
+  justify-content: space-between;
+  z-index: 1;
+}
+.login {
+  max-width: 440px;
+  margin: 12vh auto;
+  padding: 36px;
+  background: white;
+  border-top: 6px solid #ff4f00;
+}
+.login input {
+  min-width: 0;
+}
+b {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  main {
+    margin: 18px 3%;
+  }
+  .layout {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  #map {
+    height: 34vh;
+  }
+  .scroll {
+    height: 44vh;
+  }
+  section {
+    grid-template-columns: 1fr 1fr;
+    padding: 6px;
+  }
+  button,
+  input,
+  select,
+  a {
+    padding: 10px;
+    font-size: 14px;
+  }
+  td,
+  th {
+    padding: 9px;
+  }
+  nav,
+  .row {
+    gap: 6px;
+  }
+  strong {
+    font-size: 33px;
+  }
+  footer {
+    padding: 10px;
+  }
+  header {
+    padding: 10px;
+  }
+  article {
+    padding: 14px;
+  }
+}
