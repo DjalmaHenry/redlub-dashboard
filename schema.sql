@@ -7,3 +7,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS pendente ON paradas(cliente) WHERE feito IS NU
 CREATE TRIGGER IF NOT EXISTS registrar AFTER UPDATE OF feito ON paradas WHEN OLD.feito IS NULL AND NEW.feito IS NOT NULL BEGIN UPDATE clientes SET ultima=max(coalesce(ultima,''),date(NEW.feito,'-3 hours')) WHERE id=NEW.cliente; END;
 CREATE TABLE IF NOT EXISTS acesso(id INTEGER PRIMARY KEY, salt TEXT, senha TEXT, temporaria INTEGER, validade INTEGER, sessao TEXT, expira INTEGER);
 CREATE TABLE IF NOT EXISTS tentativas(ip TEXT PRIMARY KEY, minuto INTEGER, total INTEGER);
+
+CREATE TABLE IF NOT EXISTS nomes_ovu(id INTEGER PRIMARY KEY,original TEXT);

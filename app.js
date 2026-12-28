@@ -36,7 +36,7 @@ const token = location.hash.slice(1);
 let data,
   day,
   region = "",
-  status = "Vencidos",
+  status = "Nesta semana",
   search = "",
   minutes = 480,
   chosen = [],
@@ -99,7 +99,7 @@ async function start() {
       location.reload();
       return;
     }
-    status = view === "Clientes" ? "Todos" : "Vencidos";
+    status = view === "Clientes" ? "Todos" : "Nesta semana";
     region = search = "";
     chosen = [];
     start();
@@ -150,7 +150,7 @@ function login(initial) {
     ? '<h1>Crie sua senha</h1><small>Use pelo menos 9 caracteres, com pelo menos 6 diferentes.</small><label>Nova senha<input type="password" name="nova" required minlength="9" maxlength="256" autocomplete="new-password"></label><label>Confirme a senha<input name="confirmar" type="password" required autocomplete="new-password"></label>'
     : '<h1>Gestão de coletas</h1><label>Usuário<input name="login" required autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>';
   main.innerHTML =
-    '<form class="login"><img width="190" src="/redlub.png" alt="RedLub Recioleo">' +
+    '<form class="login"><img width="190" src="/redlub-original.png" alt="RedLub Recioleo">' +
     fields +
     '<button class="primary">' +
     (initial ? "Salvar senha e entrar" : "Entrar") +
@@ -321,7 +321,9 @@ function displayMap(items, route = []) {
       }),
     })
       .addTo(map)
-      .bindTooltip(esc(c.nome || data.base.endereco));
+      .bindTooltip(
+        esc(c.nome ? c.nome + " · " + (c.endereco || "") : data.base.endereco),
+      );
   pin(data.base, "R");
   for (const c of items.filter(point))
     pin(c, route.findIndex((x) => x.id === c.id) + 1).on("click", () =>
@@ -348,7 +350,7 @@ function displayMap(items, route = []) {
 const busy = (c) => data.rotas.some((r) => r.cliente === c.id && !r.feito);
 function toggle(c) {
   if (busy(c)) return alert("Já programado");
-  if (!point(c)) return edit(c);
+
   chosen = chosen.includes(c) ? chosen.filter((x) => x !== c) : [...chosen, c];
   draw();
 }
@@ -365,12 +367,18 @@ function draw() {
   const all = data.clientes.filter(
     (c) =>
       (!region || c.regiao?.trim().toLowerCase() === region) &&
-      c.nome.toLowerCase().includes(search.toLowerCase()),
+      [c.nome, c.original, c.endereco, c.regiao]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()),
   );
+  const monday = weekStart(day),
+    sunday = addDays(monday, 6);
+  const weekly = all.filter((c) => c.vence >= monday && c.vence <= sunday);
   const groups = {
     Todos: all,
     Vencidos: all.filter((c) => c.vence && c.vence < day),
-    "Vencem na data": all.filter((c) => c.vence === day),
+    "Nesta semana": weekly,
     "Sem localização": all.filter((c) => !point(c)),
   };
   $("section").innerHTML = Object.entries(groups)
@@ -405,7 +413,7 @@ function draw() {
     scroll = $(".scroll"),
     pos = scroll.scrollTop;
   scroll.innerHTML =
-    "<table><thead><tr><th></th><th>Cliente</th><th>Última coleta</th><th>Próxima</th></tr></thead><tbody>" +
+    "<table><thead><tr><th></th><th>Cliente</th><th>Última coleta</th><th>Próxima</th><th></th></tr></thead><tbody>" +
     items
       .map(
         (c) =>
@@ -414,7 +422,7 @@ function draw() {
           "></td><td><b>" +
           esc(c.nome) +
           "</b><small>" +
-          esc(c.regiao) +
+          esc(c.endereco || c.regiao || "Endereço pendente") +
           " " +
           (busy(c) ? " · Programado" : point(c) ? "" : " · Localizar") +
           "</small></td><td>" +
@@ -423,7 +431,7 @@ function draw() {
           (c.vence && c.vence < day
             ? '<span class="late">' + date(c.vence) + "</span>"
             : date(c.vence)) +
-          "</td></tr>",
+          '</td><td><button class="edit">Editar</button></td></tr>',
       )
       .join("") +
     "</tbody></table>";
@@ -438,21 +446,27 @@ function draw() {
     .forEach(
       (tr, i) =>
         (tr.onclick = (e) =>
-          e.target.matches("input") ? toggle(items[i]) : edit(items[i])),
+          e.target.closest(".edit") ? edit(items[i]) : toggle(items[i])),
     );
+  weeklyPanel(all, monday, sunday);
   displayMap(items, chosen);
-  const total = estimate(chosen);
+  const total = estimate(chosen.filter(point));
+  const missing = chosen.filter((c) => !point(c)).length;
   $("footer").innerHTML =
     "<div><b>" +
     chosen.length +
-    " paradas · " +
+    " selecionados · " +
+    missing +
+    " sem ponto · " +
     Math.floor(total / 60) +
     "h " +
     (total % 60) +
     ' min</b><small>Saída de Paulista · 15 min por coleta · trânsito estimado</small></div><label>Minutos disponíveis<input id="duration" type="number" min="15" max="1440" value="' +
     minutes +
     '"></label><button id="suggest">Sugerir ordem</button><button class="primary" id="pdf" ' +
-    (!chosen.length || total > minutes || day < data.today ? "disabled" : "") +
+    (missing || !chosen.length || total > minutes || day < data.today
+      ? "disabled"
+      : "") +
     ">Criar roteiro e PDF</button>";
   icon($("#suggest"), Route);
   icon($("#pdf"), FileText);
@@ -462,6 +476,8 @@ function draw() {
     draw();
   };
   $("#suggest").onclick = () => {
+    if (chosen.some((c) => !point(c)))
+      return alert("Confira os endereços pendentes antes de ordenar.");
     let pool = chosen.length
       ? [...chosen]
       : items.filter((c) => point(c) && !busy(c) && c.vence && c.vence <= day);
@@ -509,6 +525,9 @@ function edit(c) {
   };
   dialog.innerHTML =
     "<form>" +
+    (c.original
+      ? '<small class="origin">OVU · ' + esc(c.original) + "</small>"
+      : "") +
     Object.entries(fields)
       .map(
         ([k, title]) =>
@@ -790,3 +809,151 @@ async function records(month) {
   }
 }
 start();
+function addDays(value, offset) {
+  const d = new Date(value + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toISOString().slice(0, 10);
+}
+function weekStart(value) {
+  return addDays(value, -((new Date(value + "T12:00Z").getUTCDay() + 6) % 7));
+}
+let strategy = "prazo",
+  weekends = false;
+function planWeek(candidates, monday) {
+  const remaining = candidates.filter(point);
+  const days = [];
+  for (let i = 0; i < (weekends ? 7 : 5); i++) {
+    const dia = addDays(monday, i);
+    if (dia < data.today) continue;
+    const scheduled = new Map(
+      data.rotas
+        .filter((r) => r.dia === dia && r.expira)
+        .map((r) => [r.id, r.minutos]),
+    );
+    const used = [...scheduled.values()].reduce((a, b) => a + b, 0);
+    const stops = [];
+    let elapsed = 0;
+    while (remaining.length && stops.length < 60) {
+      const last = stops.at(-1) || data.base;
+      const available = remaining.filter(
+        (c) => elapsed + used + travel(last, c) <= minutes,
+      );
+      if (!available.length) break;
+      const byDistance = (a, b) => distance(last, a) - distance(last, b);
+      available.sort((a, b) =>
+        strategy === "regiao"
+          ? byDistance(a, b) || a.vence.localeCompare(b.vence)
+          : a.vence.localeCompare(b.vence) || byDistance(a, b),
+      );
+      const next = available[0];
+      elapsed += travel(last, next);
+      stops.push(next);
+      remaining.splice(remaining.indexOf(next), 1);
+    }
+    days.push({ dia, stops, elapsed, used });
+  }
+  return { days, remaining };
+}
+function weeklyPanel(all, monday, sunday) {
+  let box = $("#weekly");
+  if (!box) {
+    box = document.createElement("article");
+    box.id = "weekly";
+    $(".layout").before(box);
+  }
+  box.hidden = view !== "Coletas" && status !== "Nesta semana";
+  if (box.hidden) return;
+  const candidates = all.filter(
+    (c) => !busy(c) && c.vence && c.vence <= sunday,
+  );
+  const { days, remaining } = planWeek(candidates, monday);
+  const pending = candidates.filter((c) => !point(c));
+  box.innerHTML =
+    '<div class="row"><button id="prev">Anterior</button><b>' +
+    date(monday) +
+    " — " +
+    date(sunday) +
+    '</b><button id="next">Próxima</button><button id="now">Hoje</button><select id="strategy" aria-label="Prioridade"><option value="prazo">Mais atrasados primeiro</option><option value="regiao">Por proximidade</option></select><label><input type="checkbox" id="weekend"> Incluir sábado e domingo</label></div><div class="days"></div><div id="overflow"></div>';
+  $("#strategy").value = strategy;
+  $("#strategy").onchange = (e) => {
+    strategy = e.target.value;
+    draw();
+  };
+  $("#weekend").checked = weekends;
+  $("#weekend").onchange = (e) => {
+    weekends = e.target.checked;
+    draw();
+  };
+  function move(value) {
+    day = value;
+    $("#day").value = day;
+    status = "Nesta semana";
+    chosen = [];
+    draw();
+  }
+  $("#prev").onclick = () => move(addDays(monday, -7));
+  $("#next").onclick = () => move(addDays(monday, 7));
+  $("#now").onclick = () => move(data.today);
+  for (const { dia, stops, elapsed, used } of days) {
+    const card = document.createElement("div");
+    card.innerHTML =
+      "<b>" +
+      new Date(dia + "T12:00Z").toLocaleDateString("pt-BR", {
+        weekday: "short",
+        day: "numeric",
+        month: "numeric",
+      }) +
+      "</b><small>" +
+      stops.length +
+      " sugestões · " +
+      elapsed +
+      " min</small>" +
+      (used ? "<small>" + used + " min programados</small>" : "");
+    if (stops.length) {
+      const details = document.createElement("details");
+      details.innerHTML =
+        "<summary>Ver paradas</summary>" +
+        stops
+          .map((c) => "<p>" + esc(c.nome) + " · " + date(c.vence) + "</p>")
+          .join("");
+      const save = document.createElement("button");
+      save.textContent = "Criar e baixar PDF";
+      save.onclick = async () => {
+        save.disabled = true;
+        try {
+          const id = await api("rota", {
+            dia,
+            ids: stops.map((c) => c.id),
+            minutos: elapsed,
+          });
+          chosen = [];
+          await start();
+          await pdf(id, dia, stops);
+        } finally {
+          save.disabled = false;
+        }
+      };
+      card.append(details, save);
+    }
+    $(".days").append(card);
+  }
+  for (const [label, list] of [
+    ["Sem espaço na semana", remaining],
+    ["A confirmar localização", pending],
+  ]) {
+    if (!list.length) continue;
+    const details = document.createElement("details");
+    details.innerHTML =
+      "<summary>" + label + " · " + list.length + "</summary>";
+    details.ontoggle = () => {
+      if (!details.open || details.children.length > 1) return;
+      for (const c of list) {
+        const item = document.createElement("button");
+        item.textContent = c.nome + " · " + date(c.vence);
+        item.onclick = () => edit(c);
+        details.append(item);
+      }
+    };
+    $("#overflow").append(details);
+  }
+}

@@ -103,7 +103,8 @@ export default {
         )
           return reply(
             {
-              error: "Escolha outra senha com 9 ou mais caracteres, sendo pelo menos 6 diferentes.",
+              error:
+                "Escolha outra senha com 9 ou mais caracteres, sendo pelo menos 6 diferentes.",
             },
             400,
           );
@@ -179,7 +180,7 @@ export default {
         today,
         base: await db.prepare("SELECT * FROM base").first(),
         clientes: await list(
-          "SELECT *,date(ultima,'+'||dias||' days') vence FROM clientes ORDER BY vence IS NULL,vence,nome",
+          "SELECT clientes.*,nomes_ovu.original,date(ultima,'+'||dias||' days') vence FROM clientes LEFT JOIN nomes_ovu USING(id) ORDER BY vence IS NULL,vence,nome",
         ),
         rotas: await list(
           "SELECT r.*,p.cliente,p.ordem,p.feito,p.lat,p.lng FROM rotas r JOIN paradas p ON p.rota=r.id ORDER BY dia DESC, ordem",
