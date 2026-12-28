@@ -115,7 +115,7 @@ export default {
       }
       return reply(
         await list(
-          "SELECT c.id,nome,endereco,contato,pix,valor_pix,ordem,feito,adiado,dia,concluido FROM paradas p JOIN clientes c ON cliente=c.id JOIN rotas r ON r.id=p.rota WHERE rota=? ORDER BY ordem",
+          "SELECT c.id,nome,endereco,contato,pix,valor_pix,horario,ordem,feito,adiado,dia,concluido FROM paradas p JOIN clientes c ON cliente=c.id JOIN rotas r ON r.id=p.rota WHERE rota=? ORDER BY ordem",
           token,
         ),
       );
@@ -258,12 +258,14 @@ export default {
         cidade,
         pix,
         valor_pix,
+        horario,
       } = body;
       if (
         typeof nome !== "string" ||
         !nome.trim() ||
         (dias !== null && (!Number.isInteger(dias) || dias < 1)) ||
         (cep && !/^\d{5}-?\d{3}$/.test(cep)) ||
+        (horario && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(horario)) ||
         (valor_pix != null &&
           (!Number.isSafeInteger(valor_pix) || valor_pix < 0))
       )
@@ -282,6 +284,7 @@ export default {
         cidade,
         pix,
         valor_pix,
+        ...(horario !== undefined ? { horario: horario || null } : {}),
       };
       const keys = Object.keys(fields);
       const saved = await query(

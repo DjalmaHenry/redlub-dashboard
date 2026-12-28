@@ -364,8 +364,54 @@ function travel(a, b) {
       : 45) + 15
   );
 }
-function estimate(list) {
-  return list.reduce((m, c, i) => m + travel(list[i - 1] || data.base, c), 0);
+let departure = "08:00";
+const minuteOf = (value) =>
+  Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+function orderStops(clients, used = 0, limit = Infinity) {
+  const pool = [...clients],
+    stops = [];
+  const start = minuteOf(departure);
+  let clock = start + used,
+    last = data.base;
+  const late = [];
+  while (pool.length && stops.length < 60) {
+    const timed = pool
+      .filter((c) => c.horario)
+      .sort((a, b) => a.horario.localeCompare(b.horario))[0];
+    const arrival = (c) => clock + travel(last, c) - 15;
+    const finish = (c) =>
+      Math.max(arrival(c), c.horario ? minuteOf(c.horario) : 0) + 15;
+    const flexible = pool.filter(
+      (c) =>
+        !c.horario &&
+        finish(c) - start <= limit &&
+        (!timed ||
+          finish(c) + travel(c, timed) - 15 <= minuteOf(timed.horario)),
+    );
+    flexible.sort((a, b) =>
+      strategy === "prazo" && a.vence && b.vence
+        ? a.vence.localeCompare(b.vence) || travel(last, a) - travel(last, b)
+        : travel(last, a) - travel(last, b),
+    );
+    let next = flexible[0] || timed;
+    if (
+      timed &&
+      next === timed &&
+      limit !== Infinity &&
+      (arrival(timed) > minuteOf(timed.horario) ||
+        finish(timed) - start > limit)
+    ) {
+      pool.splice(pool.indexOf(timed), 1);
+      continue;
+    }
+    if (!next || finish(next) - start > limit) break;
+    if (next.horario && arrival(next) > minuteOf(next.horario)) late.push(next);
+    clock = finish(next);
+    last = next;
+    stops.push(next);
+    pool.splice(pool.indexOf(next), 1);
+  }
+  return { stops, elapsed: clock - start - used, late };
 }
 function draw() {
   const all = data.clientes.filter(
@@ -453,8 +499,8 @@ function draw() {
           e.target.closest(".edit") ? edit(items[i]) : toggle(items[i])),
     );
   weeklyPanel(all, monday, sunday);
-  displayMap(items, chosen);
-  const total = estimate(chosen);
+  const { stops, elapsed: total, late } = orderStops(chosen);
+  displayMap(items, stops);
   const missing = chosen.filter((c) => !c.endereco && !point(c)).length;
   $("footer").innerHTML =
     "<div><b>" +
@@ -467,46 +513,50 @@ function draw() {
     (total % 60) +
     ' min</b><small>Sem ponto no mapa: 45 min estimados de deslocamento. Saída de Paulista · 15 min por coleta · trânsito estimado</small></div><label>Minutos disponíveis<input id="duration" type="number" min="15" max="1440" value="' +
     minutes +
-    '"></label><button id="suggest">Sugerir ordem</button><button class="primary" id="pdf" ' +
-    (missing || !chosen.length || total > minutes || day < data.today
+    '"></label><label>Saída<input id="departure" type="time" value="' +
+    departure +
+    '"></label><button class="primary" id="pdf" ' +
+    (missing ||
+    !chosen.length ||
+    chosen.length > 60 ||
+    total > minutes ||
+    day < data.today
       ? "disabled"
       : "") +
-    ">Criar roteiro e PDF</button>";
-  icon($("#suggest"), Route);
+    ">Criar roteiro</button>" +
+    (late.length
+      ? "<small>" +
+        late.length +
+        " parada(s) com atraso estimado no horário solicitado</small>"
+      : "");
+  $("#departure").onchange = (e) => {
+    if (e.target.value) departure = e.target.value;
+    draw();
+  };
   icon($("#pdf"), FileText);
   icon($("footer div"), MapPinned);
   $("#duration").onchange = (e) => {
     minutes = Math.max(15, Math.min(1440, Number(e.target.value)));
     draw();
   };
-  $("#suggest").onclick = () => {
-    if (chosen.some((c) => !point(c)))
-      return alert("Confira os endereços pendentes antes de ordenar.");
-    let pool = chosen.length
-      ? [...chosen]
-      : items.filter((c) => point(c) && !busy(c) && c.vence && c.vence <= day);
-    chosen = [];
-    while (pool.length && chosen.length < 60) {
-      const last = chosen.at(-1) || data.base;
-      pool.sort((a, b) => distance(last, a) - distance(last, b));
-      if (estimate(chosen) + travel(last, pool[0]) > minutes) break;
-      chosen.push(pool.shift());
-    }
-    if (!chosen.length)
-      alert(
-        "Nenhuma coleta localizada cabe no período. Confira os endereços e o tempo disponível.",
-      );
-    draw();
-  };
   $("#pdf").onclick = async (e) => {
+    if (
+      late.length &&
+      !confirm(
+        "Horário em conflito para " +
+          late.map((c) => c.nome).join(", ") +
+          ". Criar mesmo assim?",
+      )
+    )
+      return;
     e.target.disabled = true;
     try {
       const id = await api("rota", {
         dia: day,
-        ids: chosen.map((c) => c.id),
+        ids: stops.map((c) => c.id),
         minutos: total,
       });
-      await pdf(id, day, chosen);
+      await pdf(id, day, stops);
       chosen = [];
       view = "Roteiros";
       await start();
@@ -526,6 +576,7 @@ function edit(c) {
     ultima: "Última coleta",
     dias: "Intervalo em dias",
     contato: "Contato",
+    horario: "Horário solicitado (opcional)",
     obs: "Observações",
     ...(legacyAddress
       ? { endereco: "Endereço" }
@@ -554,9 +605,11 @@ function edit(c) {
               ? 'type="date"'
               : k === "dias"
                 ? 'type="number" min="1"'
-                : k === "valor_pix"
-                  ? 'type="number" min="0" step="0.01"'
-                  : "") +
+                : k === "horario"
+                  ? 'type="time"'
+                  : k === "valor_pix"
+                    ? 'type="number" min="0" step="0.01"'
+                    : "") +
           "></label>",
       )
       .join("") +
@@ -628,7 +681,9 @@ async function pdf(id, dia, list) {
         "  /  " +
         (c.endereco || "") +
         "\n" +
-        paymentLines(c).join("\n"),
+        [c.horario && "Chegada solicitada: " + c.horario, ...paymentLines(c)]
+          .filter(Boolean)
+          .join("\n"),
       175,
     );
     if (y + lines.length * 5 > 280) {
@@ -781,6 +836,11 @@ async function driver() {
       "</h2><p>" +
       esc(c.endereco || "Endereço pendente") +
       "</p>";
+    if (c.horario)
+      a.insertAdjacentHTML(
+        "beforeend",
+        "<small>Chegada solicitada · " + esc(c.horario) + "</small>",
+      );
     for (const line of paymentLines(c)) {
       const p = document.createElement("p"),
         btn = document.createElement("button");
@@ -966,25 +1026,8 @@ function planWeek(candidates, monday) {
         .map((r) => [r.id, r.minutos]),
     );
     const used = [...scheduled.values()].reduce((a, b) => a + b, 0);
-    const stops = [];
-    let elapsed = 0;
-    while (remaining.length && stops.length < 60) {
-      const last = stops.at(-1) || data.base;
-      const available = remaining.filter(
-        (c) => elapsed + used + travel(last, c) <= minutes,
-      );
-      if (!available.length) break;
-      const byDistance = (a, b) => distance(last, a) - distance(last, b);
-      available.sort((a, b) =>
-        strategy === "regiao"
-          ? byDistance(a, b) || a.vence.localeCompare(b.vence)
-          : a.vence.localeCompare(b.vence) || byDistance(a, b),
-      );
-      const next = available[0];
-      elapsed += travel(last, next);
-      stops.push(next);
-      remaining.splice(remaining.indexOf(next), 1);
-    }
+    const { stops, elapsed } = orderStops(remaining, used, minutes);
+    for (const stop of stops) remaining.splice(remaining.indexOf(stop), 1);
     days.push({ dia, stops, elapsed, used });
   }
   return { days, remaining };
@@ -1049,10 +1092,18 @@ function weeklyPanel(all, monday, sunday) {
       details.innerHTML =
         "<summary>Ver paradas</summary>" +
         stops
-          .map((c) => "<p>" + esc(c.nome) + " · " + date(c.vence) + "</p>")
+          .map(
+            (c) =>
+              "<p>" +
+              esc(c.nome) +
+              (c.horario ? " · " + esc(c.horario) : "") +
+              " · " +
+              date(c.vence) +
+              "</p>",
+          )
           .join("");
       const save = document.createElement("button");
-      save.textContent = "Criar e baixar PDF";
+      save.textContent = "Criar roteiro";
       save.onclick = async () => {
         save.disabled = true;
         try {
