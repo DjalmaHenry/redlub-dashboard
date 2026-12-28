@@ -516,6 +516,10 @@ function draw() {
   };
 }
 function edit(c) {
+  const addressKeys = ["cep", "rua", "numero", "cidade"];
+  const legacyAddress = Boolean(
+    c.endereco && !addressKeys.some((key) => c[key]),
+  );
   const fields = {
     nome: "Cliente",
     regiao: "Região",
@@ -523,11 +527,9 @@ function edit(c) {
     dias: "Intervalo em dias",
     contato: "Contato",
     obs: "Observações",
-    cep: "CEP",
-    rua: "Rua",
-    numero: "Número",
-    cidade: "Cidade / UF",
-    endereco: "Endereço completo",
+    ...(legacyAddress
+      ? { endereco: "Endereço" }
+      : { cep: "CEP", rua: "Rua", numero: "Número", cidade: "Cidade / UF" }),
     pix: "Chave Pix",
     valor_pix: "Valor do Pix (R$)",
   };
@@ -579,18 +581,16 @@ function edit(c) {
     for (const k of ["dias", "valor_pix"])
       obj[k] = obj[k] ? Number(obj[k]) : null;
     if (obj.valor_pix != null) obj.valor_pix = Math.round(obj.valor_pix * 100);
-    if (
-      obj.rua &&
-      obj.cidade &&
-      (!obj.endereco ||
-        (obj.endereco === (c.endereco || "") &&
-          ["rua", "numero", "cidade", "cep"].some(
-            (key) => obj[key] !== (c[key] || ""),
-          )))
-    )
-      obj.endereco = [obj.rua, obj.numero, obj.cidade, obj.cep]
-        .filter(Boolean)
-        .join(", ");
+    if (!legacyAddress) {
+      for (const key of addressKeys) obj[key] = obj[key].trim();
+      const changed = addressKeys.some((key) => obj[key] !== (c[key] || ""));
+      obj.endereco =
+        changed || !c.endereco
+          ? [obj.rua, obj.numero, obj.cidade, obj.cep]
+              .filter(Boolean)
+              .join(", ")
+          : c.endereco;
+    }
     await api("cliente", {
       ...obj,
       ponto:
