@@ -38,7 +38,6 @@ let data,
   region = "",
   status = "Todos",
   search = "",
-  minutes = 480,
   chosen = [],
   map,
   view = "Coletas";
@@ -365,12 +364,25 @@ function travel(a, b) {
   );
 }
 let departure = "08:00";
+const shiftMinutes = 8 * 60;
+const lunchMinutes = 60;
 const minuteOf = (value) =>
   Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 function orderStops(clients, used = 0, limit = Infinity) {
   const pool = [...clients],
     stops = [];
   const start = minuteOf(departure);
+  const lunch =
+    start <= 12 * 60 && start + shiftMinutes >= 13 * 60
+      ? 12 * 60
+      : start + 4 * 60;
+  const resume = lunch + lunchMinutes;
+  const afterTravel = (from, duration) => {
+    if (from >= resume || from + duration < lunch) return from + duration;
+    return Math.max(from, lunch) < resume && from >= lunch
+      ? resume + duration
+      : from + duration + lunchMinutes;
+  };
   let clock = start + used,
     last = data.base;
   const late = [];
@@ -378,15 +390,21 @@ function orderStops(clients, used = 0, limit = Infinity) {
     const timed = pool
       .filter((c) => c.horario)
       .sort((a, b) => a.horario.localeCompare(b.horario))[0];
-    const arrival = (c) => clock + travel(last, c) - 15;
-    const finish = (c) =>
-      Math.max(arrival(c), c.horario ? minuteOf(c.horario) : 0) + 15;
+    const arrival = (c) => {
+      const ready = Math.max(
+        afterTravel(clock, travel(last, c) - 15),
+        c.horario ? minuteOf(c.horario) : 0,
+      );
+      return ready < resume && ready + 15 > lunch ? resume : ready;
+    };
+    const finish = (c) => arrival(c) + 15;
     const flexible = pool.filter(
       (c) =>
         !c.horario &&
         finish(c) - start <= limit &&
         (!timed ||
-          finish(c) + travel(c, timed) - 15 <= minuteOf(timed.horario)),
+          afterTravel(finish(c), travel(c, timed) - 15) <=
+            minuteOf(timed.horario)),
     );
     flexible.sort((a, b) =>
       strategy === "prazo" && a.vence && b.vence
@@ -511,15 +529,13 @@ function draw() {
     Math.floor(total / 60) +
     "h " +
     (total % 60) +
-    ' min</b><small>Sem ponto no mapa: 45 min estimados de deslocamento. Saída de Paulista · 15 min por coleta · trânsito estimado</small></div><label>Minutos disponíveis<input id="duration" type="number" min="15" max="1440" value="' +
-    minutes +
-    '"></label><label>Saída<input id="departure" type="time" value="' +
+    ' min</b><small>Jornada de 8h com 1h de almoço · 15 min por coleta</small></div><label>Saída<input id="departure" type="time" value="' +
     departure +
     '"></label><button class="primary" id="pdf" ' +
     (missing ||
     !chosen.length ||
     chosen.length > 60 ||
-    total > minutes ||
+    total > shiftMinutes ||
     day < data.today
       ? "disabled"
       : "") +
@@ -528,6 +544,9 @@ function draw() {
       ? "<small>" +
         late.length +
         " parada(s) com atraso estimado no horário solicitado</small>"
+      : "") +
+    (total > shiftMinutes
+      ? "<small>A seleção ultrapassa a jornada. Distribua as paradas em mais dias.</small>"
       : "");
   $("#departure").onchange = (e) => {
     if (e.target.value) departure = e.target.value;
@@ -535,10 +554,6 @@ function draw() {
   };
   icon($("#pdf"), FileText);
   icon($("footer div"), MapPinned);
-  $("#duration").onchange = (e) => {
-    minutes = Math.max(15, Math.min(1440, Number(e.target.value)));
-    draw();
-  };
   $("#pdf").onclick = async (e) => {
     if (
       late.length &&
@@ -1026,7 +1041,7 @@ function planWeek(candidates, monday) {
         .map((r) => [r.id, r.minutos]),
     );
     const used = [...scheduled.values()].reduce((a, b) => a + b, 0);
-    const { stops, elapsed } = orderStops(remaining, used, minutes);
+    const { stops, elapsed } = orderStops(remaining, used, shiftMinutes);
     for (const stop of stops) remaining.splice(remaining.indexOf(stop), 1);
     days.push({ dia, stops, elapsed, used });
   }
