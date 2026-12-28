@@ -43,23 +43,79 @@ export default {
         ).first())
       )
         return fail();
+      const route = await query(
+        "SELECT * FROM rotas WHERE id=?",
+        token,
+      ).first();
+      if (url.searchParams.has("buscar") && !route.concluido) {
+        const term = url.searchParams.get("buscar").trim();
+        if (term.length < 2) return reply([]);
+        return reply(
+          await list(
+            "SELECT id,nome,endereco FROM clientes WHERE instr(lower(nome||' '||coalesce(endereco,'')),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM paradas WHERE cliente=clientes.id AND (rota=? OR (feito IS NULL AND adiado IS NULL))) ORDER BY nome LIMIT 40",
+            term,
+            token,
+          ),
+        );
+      }
       if (body) {
-        const valid =
-          Number.isFinite(body.lat) &&
-          Number.isFinite(body.lng) &&
-          Math.abs(body.lat) <= 90 &&
-          Math.abs(body.lng) <= 180;
-        await query(
-          "UPDATE paradas SET feito=datetime('now'),lat=?,lng=? WHERE rota=? AND cliente=? AND feito IS NULL",
-          valid ? body.lat : null,
-          valid ? body.lng : null,
-          token,
-          body.id,
-        ).run();
+        if (route.concluido) return reply({ error: "Roteiro concluído" }, 409);
+        const open =
+          "EXISTS(SELECT 1 FROM rotas WHERE id=? AND concluido IS NULL)";
+        const action = body.acao || "coletar";
+        let result;
+        if (action === "adicionar") {
+          try {
+            result = await query(
+              "INSERT INTO paradas(rota,cliente,ordem) SELECT ?,id,(SELECT coalesce(max(ordem),0)+1 FROM paradas WHERE rota=?) FROM clientes WHERE id=? AND " +
+                open,
+              token,
+              token,
+              body.id,
+              token,
+            ).run();
+          } catch {
+            return reply({ error: "Cliente já programado" }, 409);
+          }
+        } else if (action === "concluir") {
+          result = await query(
+            "UPDATE rotas SET concluido=datetime('now') WHERE id=? AND concluido IS NULL AND NOT EXISTS(SELECT 1 FROM paradas WHERE rota=? AND feito IS NULL AND adiado IS NULL)",
+            token,
+            token,
+          ).run();
+        } else if (action === "adiar") {
+          result = await query(
+            "UPDATE paradas SET adiado=datetime('now') WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
+              open,
+            token,
+            body.id,
+            token,
+          ).run();
+        } else if (action === "coletar") {
+          const valid =
+            Number.isFinite(body.lat) &&
+            Number.isFinite(body.lng) &&
+            Math.abs(body.lat) <= 90 &&
+            Math.abs(body.lng) <= 180;
+          result = await query(
+            "UPDATE paradas SET feito=datetime('now'),lat=?,lng=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
+              open,
+            valid ? body.lat : null,
+            valid ? body.lng : null,
+            token,
+            body.id,
+            token,
+          ).run();
+        }
+        if (!result?.meta.changes)
+          return reply(
+            { error: "Confira as paradas pendentes e atualize o roteiro." },
+            409,
+          );
       }
       return reply(
         await list(
-          "SELECT c.id,nome,endereco,c.lat,c.lng,ordem,feito,dia FROM paradas p JOIN clientes c ON cliente=c.id JOIN rotas r ON r.id=p.rota WHERE rota=? ORDER BY ordem",
+          "SELECT c.id,nome,endereco,contato,pix,valor_pix,ordem,feito,adiado,dia,concluido FROM paradas p JOIN clientes c ON cliente=c.id JOIN rotas r ON r.id=p.rota WHERE rota=? ORDER BY ordem",
           token,
         ),
       );
@@ -183,7 +239,7 @@ export default {
           "SELECT clientes.*,nomes_ovu.original,date(ultima,'+'||dias||' days') vence FROM clientes LEFT JOIN nomes_ovu USING(id) ORDER BY vence IS NULL,vence,nome",
         ),
         rotas: await list(
-          "SELECT r.*,p.cliente,p.ordem,p.feito,p.lat,p.lng FROM rotas r JOIN paradas p ON p.rota=r.id ORDER BY dia DESC, ordem",
+          "SELECT r.*,p.cliente,p.ordem,p.feito,p.adiado,p.lat,p.lng FROM rotas r JOIN paradas p ON p.rota=r.id ORDER BY dia DESC, ordem",
         ),
       });
     if (path === "/api/cliente" && body) {
@@ -194,35 +250,65 @@ export default {
         dias,
         ultima,
         endereco,
-        lat,
-        lng,
         contato,
         obs,
+        cep,
+        rua,
+        numero,
+        cidade,
+        pix,
+        valor_pix,
       } = body;
       if (
-        !nome?.trim() ||
+        typeof nome !== "string" ||
+        !nome.trim() ||
         (dias !== null && (!Number.isInteger(dias) || dias < 1)) ||
-        ((lat !== null || lng !== null) &&
-          (!Number.isFinite(lat) ||
-            !Number.isFinite(lng) ||
-            Math.abs(lat) > 90 ||
-            Math.abs(lng) > 180))
+        (cep && !/^\d{5}-?\d{3}$/.test(cep)) ||
+        (valor_pix != null &&
+          (!Number.isSafeInteger(valor_pix) || valor_pix < 0))
       )
         return reply({ error: "Revise os campos" }, 400);
-      await query(
-        "INSERT INTO clientes(id,nome,regiao,dias,ultima,endereco,lat,lng,contato,obs,fonte) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET nome=excluded.nome,regiao=excluded.regiao,dias=excluded.dias,ultima=excluded.ultima,endereco=excluded.endereco,lat=excluded.lat,lng=excluded.lng,contato=excluded.contato,obs=excluded.obs,fonte=excluded.fonte",
-        id,
+      const fields = {
         nome,
         regiao,
         dias,
         ultima,
         endereco,
-        lat,
-        lng,
         contato,
         obs,
-        lat === null ? null : "Administração",
+        cep,
+        rua,
+        numero,
+        cidade,
+        pix,
+        valor_pix,
+      };
+      const keys = Object.keys(fields);
+      const saved = await query(
+        "INSERT INTO clientes(id," +
+          keys.join(",") +
+          ") VALUES(" +
+          Array(keys.length + 1)
+            .fill("?")
+            .join(",") +
+          ") ON CONFLICT(id) DO UPDATE SET lat=CASE WHEN coalesce(clientes.endereco,'')=coalesce(excluded.endereco,'') THEN clientes.lat END,lng=CASE WHEN coalesce(clientes.endereco,'')=coalesce(excluded.endereco,'') THEN clientes.lng END,fonte=CASE WHEN coalesce(clientes.endereco,'')<>coalesce(excluded.endereco,'') THEN 'Administração' ELSE clientes.fonte END," +
+          keys.map((k) => k + "=excluded." + k).join(","),
+        id,
+        ...Object.values(fields).map((v) => v ?? null),
       ).run();
+      if (
+        body.ponto &&
+        Number.isFinite(body.ponto.lat) &&
+        Number.isFinite(body.ponto.lng) &&
+        Math.abs(body.ponto.lat) <= 90 &&
+        Math.abs(body.ponto.lng) <= 180
+      )
+        await query(
+          "UPDATE clientes SET lat=?,lng=?,fonte='Administração' WHERE id=?",
+          body.ponto.lat,
+          body.ponto.lng,
+          id ?? saved.meta.last_row_id,
+        ).run();
       return reply(true);
     }
     if (path === "/api/rota" && body) {
@@ -239,7 +325,7 @@ export default {
       try {
         await db.batch([
           query(
-            "INSERT INTO rotas VALUES(?,?,?,date(?,'+2 days'))",
+            "INSERT INTO rotas(id,dia,minutos,expira) VALUES(?,?,?,date(?,'+2 days'))",
             id,
             dia,
             minutos,
@@ -265,7 +351,10 @@ export default {
     if (path === "/api/encerrar" && body) {
       await db.batch([
         query("UPDATE rotas SET expira='' WHERE id=?", body.id),
-        query("DELETE FROM paradas WHERE rota=? AND feito IS NULL", body.id),
+        query(
+          "DELETE FROM paradas WHERE rota=? AND feito IS NULL AND adiado IS NULL",
+          body.id,
+        ),
       ]);
       return reply(true);
     }

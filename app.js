@@ -339,15 +339,15 @@ function displayMap(items, route = []) {
   if (view !== "Roteiros")
     map.on("click", (e) => {
       if (map.picking) {
-        $("dialog [name=lat]").value = e.latlng.lat.toFixed(7);
-        $("dialog [name=lng]").value = e.latlng.lng.toFixed(7);
+        map.picked = e.latlng;
         map.picking = false;
         map.getContainer().classList.remove("picking");
         dialog.showModal();
       } else edit({ lat: e.latlng.lat, lng: e.latlng.lng });
     });
 }
-const busy = (c) => data.rotas.some((r) => r.cliente === c.id && !r.feito);
+const busy = (c) =>
+  data.rotas.some((r) => r.cliente === c.id && !r.feito && !r.adiado);
 function toggle(c) {
   if (busy(c)) return alert("Já programado");
 
@@ -358,7 +358,11 @@ function distance(a, b) {
   return Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 110);
 }
 function travel(a, b) {
-  return Math.ceil((distance(a, b) * 1.4 * 60) / 18) + 15;
+  return (
+    (Number.isFinite(a?.lat) && Number.isFinite(b?.lat)
+      ? Math.ceil((distance(a, b) * 1.4 * 60) / 18)
+      : 45) + 15
+  );
 }
 function estimate(list) {
   return list.reduce((m, c, i) => m + travel(list[i - 1] || data.base, c), 0);
@@ -450,18 +454,18 @@ function draw() {
     );
   weeklyPanel(all, monday, sunday);
   displayMap(items, chosen);
-  const total = estimate(chosen.filter(point));
-  const missing = chosen.filter((c) => !point(c)).length;
+  const total = estimate(chosen);
+  const missing = chosen.filter((c) => !c.endereco && !point(c)).length;
   $("footer").innerHTML =
     "<div><b>" +
     chosen.length +
     " selecionados · " +
     missing +
-    " sem ponto · " +
+    " sem endereço · " +
     Math.floor(total / 60) +
     "h " +
     (total % 60) +
-    ' min</b><small>Saída de Paulista · 15 min por coleta · trânsito estimado</small></div><label>Minutos disponíveis<input id="duration" type="number" min="15" max="1440" value="' +
+    ' min</b><small>Sem ponto no mapa: 45 min estimados de deslocamento. Saída de Paulista · 15 min por coleta · trânsito estimado</small></div><label>Minutos disponíveis<input id="duration" type="number" min="15" max="1440" value="' +
     minutes +
     '"></label><button id="suggest">Sugerir ordem</button><button class="primary" id="pdf" ' +
     (missing || !chosen.length || total > minutes || day < data.today
@@ -519,9 +523,13 @@ function edit(c) {
     dias: "Intervalo em dias",
     contato: "Contato",
     obs: "Observações",
-    endereco: "Endereço",
-    lat: "Latitude",
-    lng: "Longitude",
+    cep: "CEP",
+    rua: "Rua",
+    numero: "Número",
+    cidade: "Cidade / UF",
+    endereco: "Endereço completo",
+    pix: "Chave Pix",
+    valor_pix: "Valor do Pix (R$)",
   };
   dialog.innerHTML =
     "<form>" +
@@ -536,7 +544,7 @@ function edit(c) {
           '<input name="' +
           k +
           '" value="' +
-          esc(c[k]) +
+          esc(k === "valor_pix" && c[k] != null ? c[k] / 100 : c[k]) +
           '" ' +
           (k === "nome"
             ? "required"
@@ -544,31 +552,54 @@ function edit(c) {
               ? 'type="date"'
               : k === "dias"
                 ? 'type="number" min="1"'
-                : ["lat", "lng"].includes(k)
-                  ? 'type="number" step="any"'
+                : k === "valor_pix"
+                  ? 'type="number" min="0" step="0.01"'
                   : "") +
           "></label>",
       )
       .join("") +
     '<div class="row"><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' +
     encodeURIComponent([c.nome, c.regiao, "PE"].join(" ")) +
-    '">Google Maps</a><button type="button" id="pick">Marcar no mapa</button><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
+    '">Google Maps</a><button type="button" id="pick">Fixar no mapa</button><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
   dialog.showModal();
-  $("#cancel").onclick = () => dialog.close();
+  $("#cancel").onclick = () => {
+    map.picked = null;
+    dialog.close();
+  };
+  map.picked = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
   $("#pick").onclick = () => {
     dialog.close();
     map.picking = true;
     map.getContainer().classList.add("picking");
-    map.getContainer().scrollIntoView({ block: "center" });
     if (!streetMode) $(".map-tools button:last-child").click();
   };
   $("dialog form").onsubmit = async (e) => {
     e.preventDefault();
     const obj = Object.fromEntries(new FormData(e.target));
-    for (const k of ["dias", "lat", "lng"])
+    for (const k of ["dias", "valor_pix"])
       obj[k] = obj[k] ? Number(obj[k]) : null;
+    if (obj.valor_pix != null) obj.valor_pix = Math.round(obj.valor_pix * 100);
+    if (
+      obj.rua &&
+      obj.cidade &&
+      (!obj.endereco ||
+        (obj.endereco === (c.endereco || "") &&
+          ["rua", "numero", "cidade", "cep"].some(
+            (key) => obj[key] !== (c[key] || ""),
+          )))
+    )
+      obj.endereco = [obj.rua, obj.numero, obj.cidade, obj.cep]
+        .filter(Boolean)
+        .join(", ");
     await api("cliente", {
       ...obj,
+      ponto:
+        map.picked &&
+        (obj.endereco === c.endereco ||
+          map.picked.lat !== c.lat ||
+          map.picked.lng !== c.lng)
+          ? map.picked
+          : null,
       id: c.id || null,
       ultima: obj.ultima || null,
     });
@@ -583,13 +614,21 @@ async function pdf(id, dia, list) {
   doc.setFontSize(24);
   doc.text("RedLub   /   " + date(dia), 15, 24);
   doc.addImage(qr, "PNG", 150, 8, 45, 45);
+  doc.link(150, 8, 45, 45, { url: link(id) });
   doc.setFontSize(10);
   doc.text("Saída: " + data.base.endereco, 15, 37, { maxWidth: 130 });
   doc.text("Ordem sugerida   |   " + list.length + " paradas", 15, 49);
   let y = 65;
   for (const [i, c] of list.entries()) {
     const lines = doc.splitTextToSize(
-      i + 1 + ". " + c.nome + "  /  " + (c.endereco || xy(c).join(", ")),
+      i +
+        1 +
+        ". " +
+        c.nome +
+        "  /  " +
+        (c.endereco || "") +
+        "\n" +
+        paymentLines(c).join("\n"),
       175,
     );
     if (y + lines.length * 5 > 280) {
@@ -647,6 +686,21 @@ function historyView() {
     $("#history").append(a);
   }
 }
+const paymentLines = (c) =>
+  [
+    c.contato && "Contato: " + c.contato,
+    c.pix && "Chave Pix: " + c.pix,
+    c.valor_pix != null &&
+      "Valor Pix: " +
+        (c.valor_pix / 100).toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        }),
+  ].filter(Boolean);
+const collectedAt = (value) =>
+  new Date(value.replace(" ", "T") + "Z").toLocaleString("pt-BR", {
+    timeZone: "America/Recife",
+  });
 async function driver() {
   document.body.classList.add("driver");
   let rows;
@@ -656,38 +710,113 @@ async function driver() {
     main.textContent = "Roteiro indisponível ou expirado.";
     return;
   }
+  const finished = rows[0]?.concluido;
+  const open = rows.filter((c) => !c.feito && !c.adiado);
   main.innerHTML =
-    "<h1>" +
+    "<h1>Roteiro · " +
     date(rows[0]?.dia) +
     "</h1><h2>" +
     rows.filter((c) => c.feito).length +
     " de " +
     rows.length +
     " coletados</h2>";
+  if (finished)
+    main.insertAdjacentHTML(
+      "beforeend",
+      '<article class="celebrate" role="status"><h2>Roteiro concluído!</h2><p>' +
+        esc(collectedAt(finished)) +
+        "</p></article>",
+    );
+  const act = async (btn, body) => {
+    btn.disabled = true;
+    try {
+      await api("dia", body);
+      await driver();
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  if (!finished) {
+    const controls = document.createElement("article");
+    controls.innerHTML =
+      '<div class="row"><button id="extra">Adicionar cliente</button><button id="finish" class="primary">Concluir roteiro</button></div>';
+    main.append(controls);
+    $("#finish").disabled = !!open.length;
+    $("#finish").onclick = (e) => act(e.currentTarget, { acao: "concluir" });
+    $("#extra").onclick = () => {
+      dialog.innerHTML =
+        '<h2>Adicionar cliente</h2><label>Nome ou endereço<input type="search"></label><div class="results"></div><form method="dialog"><button>Fechar</button></form>';
+      dialog.showModal();
+      const input = dialog.querySelector("input"),
+        results = dialog.querySelector(".results");
+      input.oninput = async () => {
+        const term = input.value.trim();
+        const matches =
+          term.length >= 2
+            ? await api("dia?buscar=" + encodeURIComponent(term))
+            : [];
+        if (input.value.trim() !== term || !dialog.open) return;
+        results.replaceChildren();
+        for (const c of matches) {
+          const btn = document.createElement("button");
+          btn.textContent = [c.nome, c.endereco].filter(Boolean).join(" · ");
+          btn.onclick = async () => {
+            await act(btn, { acao: "adicionar", id: c.id });
+            dialog.close();
+          };
+          results.append(btn);
+        }
+      };
+    };
+  }
   for (const c of rows) {
     const a = document.createElement("article"),
-      dest = xy(c).join(",");
+      loc = encodeURIComponent([c.nome, c.endereco].filter(Boolean).join(", "));
+    const state = c.feito ? "Coletado" : c.adiado ? "Adiado" : "";
     a.innerHTML =
       "<h2>" +
       c.ordem +
       ". " +
       esc(c.nome) +
       "</h2><p>" +
-      esc(c.endereco) +
-      "</p>" +
-      (c.feito
-        ? "Coletado"
-        : '<div class="row"><a href="https://www.google.com/maps/dir/?api=1&destination=' +
-          dest +
-          '">Google Maps</a><a href="https://waze.com/ul?ll=' +
-          dest +
-          '&navigate=yes">Waze</a><button class="primary">Coletado</button></div>');
-    if (!c.feito)
-      a.querySelector("button").onclick = async (e) => {
-        if (!confirm("Confirmar coleta em " + c.nome + "?")) return;
-        e.target.disabled = true;
+      esc(c.endereco || "Endereço pendente") +
+      "</p>";
+    for (const line of paymentLines(c)) {
+      const p = document.createElement("p"),
+        btn = document.createElement("button");
+      btn.textContent = "Copiar";
+      btn.onclick = async () => {
+        await navigator.clipboard.writeText(line.slice(line.indexOf(": ") + 2));
+        btn.textContent = "Copiado";
+      };
+      p.append(line + " ", btn);
+      a.append(p);
+    }
+    if (state)
+      a.insertAdjacentHTML(
+        "beforeend",
+        "<b>" +
+          state +
+          "</b><small>" +
+          esc(collectedAt(c.feito || c.adiado)) +
+          "</small>",
+      );
+    else if (!finished) {
+      a.insertAdjacentHTML(
+        "beforeend",
+        '<div class="row"><a href="https://www.google.com/maps/dir/?api=1&destination=' +
+          loc +
+          '">Google Maps</a><a href="https://waze.com/ul?q=' +
+          loc +
+          '&navigate=yes">Waze</a><button class="primary">Marcar como coletado</button><button>Adiar</button></div>',
+      );
+      const [collect, postpone] = a.querySelectorAll(".row button");
+      postpone.onclick = () => act(postpone, { acao: "adiar", id: c.id });
+      collect.onclick = async () => {
+        collect.disabled = true;
+        postpone.disabled = true;
         try {
-          const gps = await new Promise((resolve) =>
+          const position = await new Promise((resolve) =>
             navigator.geolocation
               ? navigator.geolocation.getCurrentPosition(
                   (p) =>
@@ -696,16 +825,22 @@ async function driver() {
                       lng: p.coords.longitude,
                     }),
                   () => resolve({}),
-                  { timeout: 6000 },
+                  { timeout: 7000, enableHighAccuracy: true },
                 )
               : resolve({}),
           );
-          await api("dia", { id: c.id, ...gps });
-          await driver();
+          if (
+            position.lat == null &&
+            !confirm("Localização indisponível. Registrar somente data e hora?")
+          )
+            return;
+          await act(collect, { id: c.id, acao: "coletar", ...position });
         } finally {
-          e.target.disabled = false;
+          collect.disabled = false;
+          postpone.disabled = false;
         }
       };
+    }
     main.append(a);
   }
 }

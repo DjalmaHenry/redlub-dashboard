@@ -1,0 +1,10 @@
+ALTER TABLE clientes ADD COLUMN cep TEXT;
+ALTER TABLE clientes ADD COLUMN rua TEXT;
+ALTER TABLE clientes ADD COLUMN numero TEXT;
+ALTER TABLE clientes ADD COLUMN cidade TEXT;
+ALTER TABLE clientes ADD COLUMN pix TEXT;
+ALTER TABLE clientes ADD COLUMN valor_pix INTEGER;
+ALTER TABLE paradas ADD COLUMN adiado TEXT;
+ALTER TABLE rotas ADD COLUMN concluido TEXT;
+DROP INDEX pendente;
+CREATE UNIQUE INDEX pendente ON paradas(cliente) WHERE feito IS NULL AND adiado IS NULL;

@@ -661,3 +661,29 @@ output {
 .layout td:nth-child(2) {
   min-width: 165px;
 }
+.results {
+  max-height: 45vh;
+  overflow: auto;
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+}
+.celebrate {
+  background: #e2f4ea;
+  animation: celebrate 0.55s ease-out;
+}
+@keyframes celebrate {
+  from {
+    transform: scale(0.96);
+    opacity: 0.35;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebrate {
+    animation: none;
+  }
+}
