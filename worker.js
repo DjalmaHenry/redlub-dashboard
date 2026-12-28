@@ -96,14 +96,14 @@ export default {
       if (user.temporaria) {
         if (
           typeof body.nova !== "string" ||
-          body.nova.trim().length < 15 ||
+          body.nova.trim().length < 9 ||
           body.nova.length > 256 ||
           body.nova === body.senha ||
           new Set(body.nova).size < 6
         )
           return reply(
             {
-              error: "Escolha outra senha com 15 ou mais caracteres variados.",
+              error: "Escolha outra senha com 9 ou mais caracteres, sendo pelo menos 6 diferentes.",
             },
             400,
           );

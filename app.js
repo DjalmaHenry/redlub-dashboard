@@ -147,7 +147,7 @@ async function start() {
 function login(initial) {
   $("nav").innerHTML = "";
   const fields = initial
-    ? '<h1>Crie sua senha</h1><small>Use pelo menos 15 caracteres variados.</small><label>Nova senha<input type="password" name="nova" required minlength="15" maxlength="256" autocomplete="new-password"></label><label>Confirme a senha<input name="confirmar" type="password" required autocomplete="new-password"></label>'
+    ? '<h1>Crie sua senha</h1><small>Use pelo menos 9 caracteres, com pelo menos 6 diferentes.</small><label>Nova senha<input type="password" name="nova" required minlength="9" maxlength="256" autocomplete="new-password"></label><label>Confirme a senha<input name="confirmar" type="password" required autocomplete="new-password"></label>'
     : '<h1>Gestão de coletas</h1><label>Usuário<input name="login" required autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>';
   main.innerHTML =
     '<form class="login"><img width="190" src="/redlub.png" alt="RedLub Recioleo">' +
