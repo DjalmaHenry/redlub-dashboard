@@ -1,3 +1,24 @@
+async function hash(password, salt) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      iterations: 100000,
+      salt: enc.encode(salt),
+    },
+    key,
+    256,
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url),
@@ -8,9 +29,6 @@ export default {
     const fail = () => reply({ error: "Acesso inválido ou expirado" }, 403);
     const query = (sql, ...args) => db.prepare(sql).bind(...args);
     const list = async (...args) => (await query(...args).all()).results;
-    const admin =
-      env.ADMIN &&
-      req.headers.get("Authorization") === "Bearer " + env.ADMIN.trim();
     const token = req.headers.get("X-Rota");
     const body =
       req.method === "POST" ? await req.json().catch(() => null) : null;
@@ -46,7 +64,86 @@ export default {
         ),
       );
     }
-    if (!admin) return fail();
+    const now = Math.floor(Date.now() / 1000);
+    const session = req.headers
+      .get("Cookie")
+      ?.match(/(?:^|; )__Host-redlub=([a-f0-9-]+)/)?.[1];
+    if (req.method === "POST" && req.headers.get("Origin") !== url.origin)
+      return fail();
+    if (path === "/api/login" && body) {
+      const minute = Math.floor(now / 60);
+      const tries = await query(
+        "INSERT INTO tentativas VALUES(?,?,1) ON CONFLICT(ip) DO UPDATE SET minuto=excluded.minuto,total=CASE WHEN minuto=excluded.minuto THEN total+1 ELSE 1 END RETURNING total",
+        req.headers.get("CF-Connecting-IP") || "local",
+        minute,
+      ).first();
+      if (tries.total > 12)
+        return reply({ error: "Aguarde um minuto e tente novamente." }, 429);
+      const user = await query("SELECT * FROM acesso WHERE id=1").first();
+      if (
+        !user ||
+        body.login !== "admin" ||
+        typeof body.senha !== "string" ||
+        body.senha.length > 256 ||
+        (user.temporaria && user.validade < now) ||
+        (await hash(body.senha, user.salt)) !== user.senha
+      )
+        return fail();
+      if (user.temporaria && !body.nova) return reply({ trocar: true });
+      const sid = crypto.randomUUID();
+      let salt = user.salt,
+        senha = user.senha;
+      if (user.temporaria) {
+        if (
+          typeof body.nova !== "string" ||
+          body.nova.trim().length < 15 ||
+          body.nova.length > 256 ||
+          body.nova === body.senha ||
+          new Set(body.nova).size < 6
+        )
+          return reply(
+            {
+              error: "Escolha outra senha com 15 ou mais caracteres variados.",
+            },
+            400,
+          );
+        salt = crypto.randomUUID();
+        senha = await hash(body.nova, salt);
+      }
+      const result = await query(
+        "UPDATE acesso SET salt=?,senha=?,temporaria=0,sessao=?,expira=? WHERE id=1 AND senha=?",
+        salt,
+        senha,
+        sid,
+        now + 28800,
+        user.senha,
+      ).run();
+      if (!result.meta.changes) return fail();
+      const response = reply({ trocar: false });
+      response.headers.set(
+        "Set-Cookie",
+        "__Host-redlub=" +
+          sid +
+          "; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800",
+      );
+      return response;
+    }
+    if (
+      !session ||
+      !(await query(
+        "SELECT id FROM acesso WHERE id=1 AND sessao=? AND expira>? AND temporaria=0",
+        session,
+        now,
+      ).first())
+    )
+      return fail();
+    if (path === "/api/sair" && body) {
+      await query(
+        "UPDATE acesso SET sessao=NULL WHERE sessao=?",
+        session,
+      ).run();
+      return reply(true);
+    }
     if (path === "/api/recolhimentos") {
       if (body) {
         const { id, dia, litros, km, detergente, motorista, cliente } = body;

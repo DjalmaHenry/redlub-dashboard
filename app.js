@@ -31,7 +31,7 @@ async function api(path, body) {
     method: body ? "POST" : "GET",
     headers: token
       ? { "X-Rota": token }
-      : { Authorization: "Bearer " + (sessionStorage.keyAdmin || "") },
+      : { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
   const json = await r.json();
@@ -41,11 +41,11 @@ async function api(path, body) {
 window.onunhandledrejection = (e) => alert(e.reason.message);
 async function start() {
   if (token) return driver();
-  if (!sessionStorage.keyAdmin) return login();
+  sessionStorage.removeItem("keyAdmin");
   try {
     data = await api("painel");
   } catch (e) {
-    return login(e.message);
+    return login();
   }
   day ??= data.today;
   $("nav").innerHTML = [
@@ -64,11 +64,11 @@ async function start() {
         "</button>",
     )
     .join("");
-  $("nav").onclick = (e) => {
+  $("nav").onclick = async (e) => {
     if (!e.target.matches("button")) return;
     view = e.target.textContent;
     if (view === "Sair") {
-      sessionStorage.clear();
+      await api("sair", {});
       location.reload();
       return;
     }
@@ -112,15 +112,36 @@ async function start() {
   $("#add").onclick = () => edit({});
   draw();
 }
-function login(msg = "") {
+function login(initial) {
+  $("nav").innerHTML = "";
+  const fields = initial
+    ? '<h1>Crie sua senha</h1><small>Use pelo menos 15 caracteres variados.</small><label>Nova senha<input type="password" name="nova" required minlength="15" maxlength="256" autocomplete="new-password"></label><label>Confirme a senha<input name="confirmar" type="password" required autocomplete="new-password"></label>'
+    : '<h1>Coletas</h1><label>Usuário<input name="login" required autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>';
   main.innerHTML =
-    '<form class="login"><h1>Coletas</h1><label>Senha da administração<input type="password" required autocomplete="current-password"></label><button class="primary">Entrar</button>' +
-    esc(msg) +
-    "</form>";
-  $("form").onsubmit = (e) => {
+    '<form class="login">' +
+    fields +
+    '<button class="primary">' +
+    (initial ? "Salvar senha e entrar" : "Entrar") +
+    '</button><output role="alert"></output></form>';
+  $("form").onsubmit = async (e) => {
     e.preventDefault();
-    sessionStorage.keyAdmin = $("input").value;
-    start();
+    const values = Object.fromEntries(new FormData(e.target));
+    const button = $("form button");
+    button.disabled = true;
+    try {
+      if (initial && values.nova !== values.confirmar)
+        throw Error("As senhas devem ser iguais.");
+      const result = await api(
+        "login",
+        initial ? { ...initial, nova: values.nova } : values,
+      );
+      if (result.trocar) return login(values);
+      await start();
+    } catch (err) {
+      $("output").textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
   };
 }
 function displayMap(items, route = []) {
