@@ -565,3 +565,48 @@ output {
     flex: 1;
   }
 }
+.map-tools {
+  display: flex;
+  background: white;
+  padding: 4px;
+  border-radius: 10px;
+  box-shadow: 0 2px 9px #132d2720;
+}
+.map-tools button {
+  font-size: 12px;
+  padding: 6px 10px;
+  min-height: 34px;
+  border: 0;
+}
+#map {
+  background: #cbe5ed;
+  overflow: hidden;
+}
+.city-label {
+  font:
+    600 12px "Inter Variable",
+    sans-serif;
+  text-align: center;
+  color: #314b43;
+  text-shadow:
+    0 1px 2px white,
+    0 -1px 2px white;
+  pointer-events: none;
+}
+#map.picking {
+  cursor: crosshair;
+}
+.picking:after {
+  content: "Toque no ponto de coleta";
+  position: absolute;
+  bottom: 25px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--green);
+  color: white;
+  z-index: 700;
+  padding: 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+  pointer-events: none;
+}

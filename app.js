@@ -177,13 +177,136 @@ function login(initial) {
     }
   };
 }
+let geography,
+  streetMode = false;
+const northeast = [
+  [-18.6, -49],
+  [-0.7, -32.1],
+];
+const capitals = new Set([
+  "Recife",
+  "Salvador",
+  "São Luís",
+  "Fortaleza",
+  "Teresina",
+  "Natal",
+  "João Pessoa",
+  "Maceió",
+  "Aracaju",
+]);
+async function regionalMap(instance) {
+  const controls = L.control({ position: "topright" });
+  const bar = L.DomUtil.create("div", "map-tools");
+  bar.innerHTML = "<button>Nordeste</button><button>Ruas</button>";
+  L.DomEvent.disableClickPropagation(bar);
+  controls.onAdd = () => bar;
+  controls.addTo(instance);
+  const [overview, streets] = bar.children;
+  overview.onclick = () => {
+    setStreets(false);
+    instance.fitBounds(northeast);
+  };
+  const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    bounds: northeast,
+    noWrap: true,
+    referrerPolicy: "origin",
+    attribution:
+      '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  });
+  const labels = L.layerGroup();
+  function setStreets(on) {
+    streetMode = on;
+    streets.textContent = on ? "Municípios" : "Ruas";
+    if (on) {
+      labels.remove();
+      layer.addTo(instance);
+    } else {
+      layer.remove();
+      labels.addTo(instance);
+    }
+  }
+  streets.onclick = () => setStreets(!streetMode);
+  layer.on("tileerror", () => {
+    if (instance.hasLayer(layer)) {
+      setStreets(false);
+      streets.textContent = "Tentar ruas";
+    }
+  });
+  instance.attributionControl.addAttribution("IBGE · Malhas municipais");
+  try {
+    geography ??= fetch("/nordeste.json").then((r) => r.json());
+    const geo = await geography;
+    if (instance !== map) return;
+    const cities = [];
+    const fills = ["#e6eee5", "#eff3e9", "#dcece0", "#f4f3e8", "#dce9e7"];
+    instance.createPane("municipal").style.zIndex = "310";
+    const regions = L.geoJSON(geo, {
+      pane: "municipal",
+      interactive: false,
+      style: (f) => ({
+        fillColor: fills[Number(f.properties.codarea) % 5],
+        color: "#90aea0",
+        weight: 0.8,
+        fillOpacity: 1,
+      }),
+      onEachFeature: (f, polygon) => {
+        const name = f.properties.nome;
+        cities.push({
+          name,
+          center: polygon.getBounds().getCenter(),
+          capital: capitals.has(name),
+        });
+      },
+    }).addTo(instance);
+    function refresh() {
+      labels.clearLayers();
+      const zoom = instance.getZoom(),
+        used = [];
+      regions.setStyle({ weight: zoom < 8 ? 0.25 : 1 });
+      for (const { name, center, capital } of cities) {
+        if (!instance.getBounds().contains(center) || (!capital && zoom < 8))
+          continue;
+        const p = instance.latLngToContainerPoint(center);
+        if (
+          used.some(
+            (q) => Math.abs(p.x - q.x) < 110 && Math.abs(p.y - q.y) < 28,
+          )
+        )
+          continue;
+        used.push(p);
+        L.marker(center, {
+          pane: "shadowPane",
+          interactive: false,
+          keyboard: false,
+          icon: L.divIcon({
+            className: "city-label",
+            html: esc(name),
+            iconSize: [140, 20],
+          }),
+        }).addTo(labels);
+      }
+    }
+    cities.sort((a, b) => Number(b.capital) - Number(a.capital));
+    instance.on("moveend", refresh);
+    refresh();
+    instance.createPane("streets").style.zIndex = "350";
+    layer.options.pane = "streets";
+    setStreets(streetMode);
+  } catch {
+    geography = null;
+    if (instance === map) setStreets(true);
+  }
+}
 function displayMap(items, route = []) {
   map?.remove();
-  map = L.map("map").setView(xy(data.base), 11);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "© OpenStreetMap",
+  map = L.map("map", {
+    preferCanvas: true,
+    minZoom: 4,
     maxZoom: 19,
-  }).addTo(map);
+    maxBounds: northeast,
+    maxBoundsViscosity: 1,
+  }).setView(xy(data.base), 11);
+  regionalMap(map);
   const pin = (c, n) =>
     L.marker(xy(c), {
       icon: L.divIcon({
@@ -209,10 +332,18 @@ function displayMap(items, route = []) {
     L.polyline(line, { color: "#006743", dashArray: "6 6" }).addTo(map);
   map.fitBounds([xy(data.base), ...items.filter(point).map(xy)], {
     padding: [32, 32],
-    maxZoom: 14,
+    maxZoom: 11,
   });
   if (view !== "Roteiros")
-    map.on("click", (e) => edit({ lat: e.latlng.lat, lng: e.latlng.lng }));
+    map.on("click", (e) => {
+      if (map.picking) {
+        $("dialog [name=lat]").value = e.latlng.lat.toFixed(7);
+        $("dialog [name=lng]").value = e.latlng.lng.toFixed(7);
+        map.picking = false;
+        map.getContainer().classList.remove("picking");
+        dialog.showModal();
+      } else edit({ lat: e.latlng.lat, lng: e.latlng.lng });
+    });
 }
 const busy = (c) => data.rotas.some((r) => r.cliente === c.id && !r.feito);
 function toggle(c) {
@@ -402,9 +533,16 @@ function edit(c) {
       .join("") +
     '<div class="row"><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' +
     encodeURIComponent([c.nome, c.regiao, "PE"].join(" ")) +
-    '">Google Maps</a><button type="button">Cancelar</button><button class="primary">Salvar</button></div></form>';
+    '">Google Maps</a><button type="button" id="pick">Marcar no mapa</button><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
   dialog.showModal();
-  $("dialog button").onclick = () => dialog.close();
+  $("#cancel").onclick = () => dialog.close();
+  $("#pick").onclick = () => {
+    dialog.close();
+    map.picking = true;
+    map.getContainer().classList.add("picking");
+    map.getContainer().scrollIntoView({ block: "center" });
+    if (!streetMode) $(".map-tools button:last-child").click();
+  };
   $("dialog form").onsubmit = async (e) => {
     e.preventDefault();
     const obj = Object.fromEntries(new FormData(e.target));
