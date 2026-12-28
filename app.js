@@ -36,7 +36,7 @@ const token = location.hash.slice(1);
 let data,
   day,
   region = "",
-  status = "Nesta semana",
+  status = "Todos",
   search = "",
   minutes = 480,
   chosen = [],
@@ -99,7 +99,7 @@ async function start() {
       location.reload();
       return;
     }
-    status = view === "Clientes" ? "Todos" : "Nesta semana";
+    status = "Todos";
     region = search = "";
     chosen = [];
     start();
