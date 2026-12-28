@@ -1,11 +1,16 @@
 {
-  "scripts":{"build":"esbuild app.js --bundle --outfile=public/app.js --loader:.png=dataurl --minify"},
+  "scripts": {
+    "build": "esbuild app.js --bundle --outfile=public/app.js --loader:.png=dataurl --loader:.woff2=dataurl --minify --external:/recife.png"
+  },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
     "esbuild": "^0.28.2",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
+    "lucide": "^1.96.0",
     "prettier": "^3.10.3",
     "qrcode": "^1.5.4"
   }
 }
+
+

@@ -1,3 +1,24 @@
+import {
+  createElement,
+  Truck,
+  Users,
+  Route,
+  ClipboardList,
+  LogOut,
+  CalendarClock,
+  MapPinOff,
+  ClockAlert,
+  Search,
+  Plus,
+  FileText,
+  ArrowRight,
+  MapPinned,
+} from "lucide";
+function icon(target, shape) {
+  const el = createElement(shape);
+  el.setAttribute("aria-hidden", "true");
+  target.prepend(el);
+}
 import "./style.css";
 import L from "leaflet";
 import QR from "qrcode";
@@ -64,9 +85,15 @@ async function start() {
         "</button>",
     )
     .join("");
+  $("nav")
+    .querySelectorAll("button")
+    .forEach((b, i) =>
+      icon(b, [Truck, Users, Route, ClipboardList, LogOut][i]),
+    );
   $("nav").onclick = async (e) => {
-    if (!e.target.matches("button")) return;
-    view = e.target.textContent;
+    const target = e.target.closest("button");
+    if (!target) return;
+    view = target.textContent;
     if (view === "Sair") {
       await api("sair", {});
       location.reload();
@@ -94,6 +121,11 @@ async function start() {
     '</select><input type="date" id="day" value="' +
     day +
     '"><button id="add">Novo cliente</button></div><div class="layout"><div class="scroll"></div><div id="map"></div></div><footer></footer>';
+  icon($("#add"), Plus);
+  icon($("#q").parentElement, Search);
+  $("#q").setAttribute("aria-label", "Buscar cliente");
+  $("#day").setAttribute("aria-label", "Data de referência");
+  $("#region").setAttribute("aria-label", "Região");
   $("#region").value = region;
   $("#region").onchange = (e) => {
     region = e.target.value;
@@ -116,13 +148,14 @@ function login(initial) {
   $("nav").innerHTML = "";
   const fields = initial
     ? '<h1>Crie sua senha</h1><small>Use pelo menos 15 caracteres variados.</small><label>Nova senha<input type="password" name="nova" required minlength="15" maxlength="256" autocomplete="new-password"></label><label>Confirme a senha<input name="confirmar" type="password" required autocomplete="new-password"></label>'
-    : '<h1>Coletas</h1><label>Usuário<input name="login" required autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>';
+    : '<h1>Gestão de coletas</h1><label>Usuário<input name="login" required autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>';
   main.innerHTML =
-    '<form class="login">' +
+    '<form class="login"><img width="190" src="/redlub.png" alt="RedLub Recioleo">' +
     fields +
     '<button class="primary">' +
     (initial ? "Salvar senha e entrar" : "Entrar") +
     '</button><output role="alert"></output></form>';
+  icon($(".login button"), ArrowRight);
   $("form").onsubmit = async (e) => {
     e.preventDefault();
     const values = Object.fromEntries(new FormData(e.target));
@@ -173,7 +206,7 @@ function displayMap(items, route = []) {
     );
   const line = [data.base, ...route.filter(point)].map(xy);
   if (line.length > 1)
-    L.polyline(line, { color: "#ff4f00", dashArray: "6 6" }).addTo(map);
+    L.polyline(line, { color: "#006743", dashArray: "6 6" }).addTo(map);
   map.fitBounds([xy(data.base), ...items.filter(point).map(xy)], {
     padding: [32, 32],
     maxZoom: 14,
@@ -206,7 +239,7 @@ function draw() {
   const groups = {
     Todos: all,
     Vencidos: all.filter((c) => c.vence && c.vence < day),
-    "Vencem hoje": all.filter((c) => c.vence === day),
+    "Vencem na data": all.filter((c) => c.vence === day),
     "Sem localização": all.filter((c) => !point(c)),
   };
   $("section").innerHTML = Object.entries(groups)
@@ -221,6 +254,12 @@ function draw() {
         "</button>",
     )
     .join("");
+  $("section")
+    .querySelectorAll("button")
+    .forEach((b, i) => {
+      icon(b, [Users, ClockAlert, CalendarClock, MapPinOff][i]);
+      b.setAttribute("aria-pressed", b.classList.contains("active"));
+    });
   $("section")
     .querySelectorAll("button")
     .forEach(
@@ -250,11 +289,18 @@ function draw() {
           "</small></td><td>" +
           date(c.ultima) +
           "</td><td>" +
-          date(c.vence) +
+          (c.vence && c.vence < day
+            ? '<span class="late">' + date(c.vence) + "</span>"
+            : date(c.vence)) +
           "</td></tr>",
       )
       .join("") +
     "</tbody></table>";
+  if (!items.length)
+    scroll.insertAdjacentHTML(
+      "beforeend",
+      "<p>Nenhum cliente para esses filtros.</p>",
+    );
   scroll.scrollTop = pos;
   document
     .querySelectorAll("tbody tr")
@@ -277,6 +323,9 @@ function draw() {
     '"></label><button id="suggest">Sugerir ordem</button><button class="primary" id="pdf" ' +
     (!chosen.length || total > minutes || day < data.today ? "disabled" : "") +
     ">Criar roteiro e PDF</button>";
+  icon($("#suggest"), Route);
+  icon($("#pdf"), FileText);
+  icon($("footer div"), MapPinned);
   $("#duration").onchange = (e) => {
     minutes = Math.max(15, Math.min(1440, Number(e.target.value)));
     draw();
@@ -442,6 +491,7 @@ function historyView() {
   }
 }
 async function driver() {
+  document.body.classList.add("driver");
   let rows;
   try {
     rows = await api("dia");
