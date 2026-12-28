@@ -610,46 +610,10 @@ output {
   white-space: nowrap;
   pointer-events: none;
 }
-#weekly {
-  padding: 16px;
-}
-.days {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-  gap: 10px;
-  margin: 14px 0;
-}
-.days > div {
-  background: #f1f7f4;
-  padding: 14px;
-  border-radius: 10px;
-}
-#weekly summary {
-  color: #00583a;
-  cursor: pointer;
-  font-weight: 600;
-  margin: 10px 0;
-}
-#weekly button,
 .edit {
   min-height: 34px;
   padding: 7px 10px;
   font-size: 13px;
-}
-#weekly label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-#weekly input {
-  margin: 0;
-}
-#overflow details {
-  max-height: 210px;
-  overflow: auto;
-}
-#overflow button {
-  margin: 3px;
 }
 .origin {
   grid-column: 1/-1;

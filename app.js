@@ -5,7 +5,6 @@ import {
   Route,
   ClipboardList,
   LogOut,
-  CalendarClock,
   MapPinOff,
   ClockAlert,
   Search,
@@ -368,7 +367,7 @@ const shiftMinutes = 8 * 60;
 const lunchMinutes = 60;
 const minuteOf = (value) =>
   Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
-function orderStops(clients, used = 0, limit = Infinity) {
+function orderStops(clients) {
   const pool = [...clients],
     stops = [];
   const start = minuteOf(departure);
@@ -383,7 +382,7 @@ function orderStops(clients, used = 0, limit = Infinity) {
       ? resume + duration
       : from + duration + lunchMinutes;
   };
-  let clock = start + used,
+  let clock = start,
     last = data.base;
   const late = [];
   while (pool.length && stops.length < 60) {
@@ -401,35 +400,23 @@ function orderStops(clients, used = 0, limit = Infinity) {
     const flexible = pool.filter(
       (c) =>
         !c.horario &&
-        finish(c) - start <= limit &&
         (!timed ||
           afterTravel(finish(c), travel(c, timed) - 15) <=
             minuteOf(timed.horario)),
     );
     flexible.sort((a, b) =>
-      strategy === "prazo" && a.vence && b.vence
+      a.vence && b.vence
         ? a.vence.localeCompare(b.vence) || travel(last, a) - travel(last, b)
         : travel(last, a) - travel(last, b),
     );
-    let next = flexible[0] || timed;
-    if (
-      timed &&
-      next === timed &&
-      limit !== Infinity &&
-      (arrival(timed) > minuteOf(timed.horario) ||
-        finish(timed) - start > limit)
-    ) {
-      pool.splice(pool.indexOf(timed), 1);
-      continue;
-    }
-    if (!next || finish(next) - start > limit) break;
+    const next = flexible[0] || timed;
     if (next.horario && arrival(next) > minuteOf(next.horario)) late.push(next);
     clock = finish(next);
     last = next;
     stops.push(next);
     pool.splice(pool.indexOf(next), 1);
   }
-  return { stops, elapsed: clock - start - used, late };
+  return { stops, elapsed: clock - start, late };
 }
 function draw() {
   const all = data.clientes.filter(
@@ -440,13 +427,9 @@ function draw() {
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
-  const monday = weekStart(day),
-    sunday = addDays(monday, 6);
-  const weekly = all.filter((c) => c.vence >= monday && c.vence <= sunday);
   const groups = {
     Todos: all,
     Vencidos: all.filter((c) => c.vence && c.vence < day),
-    "Nesta semana": weekly,
     "Sem localização": all.filter((c) => !point(c)),
   };
   $("section").innerHTML = Object.entries(groups)
@@ -464,7 +447,7 @@ function draw() {
   $("section")
     .querySelectorAll("button")
     .forEach((b, i) => {
-      icon(b, [Users, ClockAlert, CalendarClock, MapPinOff][i]);
+      icon(b, [Users, ClockAlert, MapPinOff][i]);
       b.setAttribute("aria-pressed", b.classList.contains("active"));
     });
   $("section")
@@ -516,7 +499,6 @@ function draw() {
         (tr.onclick = (e) =>
           e.target.closest(".edit") ? edit(items[i]) : toggle(items[i])),
     );
-  weeklyPanel(all, monday, sunday);
   const { stops, elapsed: total, late } = orderStops(chosen);
   displayMap(items, stops);
   const missing = chosen.filter((c) => !c.endereco && !point(c)).length;
@@ -1019,142 +1001,3 @@ async function records(month) {
   }
 }
 start();
-function addDays(value, offset) {
-  const d = new Date(value + "T12:00:00Z");
-  d.setUTCDate(d.getUTCDate() + offset);
-  return d.toISOString().slice(0, 10);
-}
-function weekStart(value) {
-  return addDays(value, -((new Date(value + "T12:00Z").getUTCDay() + 6) % 7));
-}
-let strategy = "prazo",
-  weekends = false;
-function planWeek(candidates, monday) {
-  const remaining = candidates.filter(point);
-  const days = [];
-  for (let i = 0; i < (weekends ? 7 : 5); i++) {
-    const dia = addDays(monday, i);
-    if (dia < data.today) continue;
-    const scheduled = new Map(
-      data.rotas
-        .filter((r) => r.dia === dia && r.expira)
-        .map((r) => [r.id, r.minutos]),
-    );
-    const used = [...scheduled.values()].reduce((a, b) => a + b, 0);
-    const { stops, elapsed } = orderStops(remaining, used, shiftMinutes);
-    for (const stop of stops) remaining.splice(remaining.indexOf(stop), 1);
-    days.push({ dia, stops, elapsed, used });
-  }
-  return { days, remaining };
-}
-function weeklyPanel(all, monday, sunday) {
-  let box = $("#weekly");
-  if (!box) {
-    box = document.createElement("article");
-    box.id = "weekly";
-    $(".layout").before(box);
-  }
-  box.hidden = view !== "Coletas" && status !== "Nesta semana";
-  if (box.hidden) return;
-  const candidates = all.filter(
-    (c) => !busy(c) && c.vence && c.vence <= sunday,
-  );
-  const { days, remaining } = planWeek(candidates, monday);
-  const pending = candidates.filter((c) => !point(c));
-  box.innerHTML =
-    '<div class="row"><button id="prev">Anterior</button><b>' +
-    date(monday) +
-    " — " +
-    date(sunday) +
-    '</b><button id="next">Próxima</button><button id="now">Hoje</button><select id="strategy" aria-label="Prioridade"><option value="prazo">Mais atrasados primeiro</option><option value="regiao">Por proximidade</option></select><label><input type="checkbox" id="weekend"> Incluir sábado e domingo</label></div><div class="days"></div><div id="overflow"></div>';
-  $("#strategy").value = strategy;
-  $("#strategy").onchange = (e) => {
-    strategy = e.target.value;
-    draw();
-  };
-  $("#weekend").checked = weekends;
-  $("#weekend").onchange = (e) => {
-    weekends = e.target.checked;
-    draw();
-  };
-  function move(value) {
-    day = value;
-    $("#day").value = day;
-    status = "Nesta semana";
-    chosen = [];
-    draw();
-  }
-  $("#prev").onclick = () => move(addDays(monday, -7));
-  $("#next").onclick = () => move(addDays(monday, 7));
-  $("#now").onclick = () => move(data.today);
-  for (const { dia, stops, elapsed, used } of days) {
-    const card = document.createElement("div");
-    card.innerHTML =
-      "<b>" +
-      new Date(dia + "T12:00Z").toLocaleDateString("pt-BR", {
-        weekday: "short",
-        day: "numeric",
-        month: "numeric",
-      }) +
-      "</b><small>" +
-      stops.length +
-      " sugestões · " +
-      elapsed +
-      " min</small>" +
-      (used ? "<small>" + used + " min programados</small>" : "");
-    if (stops.length) {
-      const details = document.createElement("details");
-      details.innerHTML =
-        "<summary>Ver paradas</summary>" +
-        stops
-          .map(
-            (c) =>
-              "<p>" +
-              esc(c.nome) +
-              (c.horario ? " · " + esc(c.horario) : "") +
-              " · " +
-              date(c.vence) +
-              "</p>",
-          )
-          .join("");
-      const save = document.createElement("button");
-      save.textContent = "Criar roteiro";
-      save.onclick = async () => {
-        save.disabled = true;
-        try {
-          const id = await api("rota", {
-            dia,
-            ids: stops.map((c) => c.id),
-            minutos: elapsed,
-          });
-          chosen = [];
-          await start();
-          await pdf(id, dia, stops);
-        } finally {
-          save.disabled = false;
-        }
-      };
-      card.append(details, save);
-    }
-    $(".days").append(card);
-  }
-  for (const [label, list] of [
-    ["Sem espaço na semana", remaining],
-    ["A confirmar localização", pending],
-  ]) {
-    if (!list.length) continue;
-    const details = document.createElement("details");
-    details.innerHTML =
-      "<summary>" + label + " · " + list.length + "</summary>";
-    details.ontoggle = () => {
-      if (!details.open || details.children.length > 1) return;
-      for (const c of list) {
-        const item = document.createElement("button");
-        item.textContent = c.nome + " · " + date(c.vence);
-        item.onclick = () => edit(c);
-        details.append(item);
-      }
-    };
-    $("#overflow").append(details);
-  }
-}
