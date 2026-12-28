@@ -118,7 +118,8 @@ async function start() {
     regions.map((v) => "<option>" + esc(v) + "</option>").join("") +
     '</select><input type="date" id="day" value="' +
     day +
-    '"><button id="add">Novo cliente</button></div><div class="layout"><div class="scroll"></div><div id="map"></div></div><footer></footer>';
+    '"><button id="print-list">Imprimir listagem</button><button id="add">Novo cliente</button></div><div class="layout"><div class="scroll"></div><div id="map"></div></div><footer></footer>';
+  icon($("#print-list"), FileText);
   icon($("#add"), Plus);
   icon($("#q").parentElement, Search);
   $("#q").setAttribute("aria-label", "Buscar cliente");
@@ -463,6 +464,8 @@ function draw() {
   const items = groups[status],
     scroll = $(".scroll"),
     pos = scroll.scrollTop;
+  $("#print-list").disabled = !items.length;
+  $("#print-list").onclick = () => printListing(items);
   scroll.innerHTML =
     "<table><thead><tr><th></th><th>Cliente</th><th>Última coleta</th><th>Próxima</th><th></th></tr></thead><tbody>" +
     items
@@ -657,6 +660,102 @@ function edit(c) {
     chosen = [];
     await start();
   };
+}
+function printListing(items) {
+  const doc = new jsPDF({ orientation: "landscape" });
+  const margin = 12;
+  const pageBottom = 194;
+  const widths = [57, 80, 66, 35, 35];
+  const labels = [
+    "Cliente",
+    "Endereço",
+    "Contato",
+    "Última coleta",
+    "Próxima coleta",
+  ];
+  const totalWidth = widths.reduce((total, width) => total + width, 0);
+  const filters = [
+    status,
+    date(day),
+    region && "Região: " + region,
+    search.trim() && "Busca: " + search.trim().slice(0, 150),
+  ]
+    .filter(Boolean)
+    .join("  |  ");
+  let y;
+  function header() {
+    doc.setTextColor(0);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(17);
+    doc.text("RedLub — Listagem de clientes", margin, 17);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    const caption = doc.splitTextToSize(
+      items.length + " clientes  |  " + filters,
+      totalWidth,
+    );
+    doc.text(caption, margin, 24);
+    y = 26 + caption.length * 4;
+    doc.setFillColor(238, 241, 239);
+    doc.rect(margin, y, totalWidth, 8, "F");
+    doc.setFont("helvetica", "bold");
+    let x = margin;
+    labels.forEach((label, i) => {
+      doc.text(label, x + 2, y + 5);
+      x += widths[i];
+    });
+    y += 8;
+    doc.setFont("helvetica", "normal");
+  }
+  header();
+  for (const client of items) {
+    const values = [
+      client.nome,
+      client.endereco,
+      client.contato,
+      date(client.ultima),
+      date(client.vence),
+    ];
+    const cells = values.map((value, i) =>
+      doc.splitTextToSize(String(value || "—"), widths[i] - 4),
+    );
+    const lineCount = Math.max(...cells.map((lines) => lines.length));
+    const rowHeight = lineCount * 4 + 4;
+    if (y + rowHeight > pageBottom) {
+      doc.addPage();
+      header();
+    }
+    for (let offset = 0; offset < lineCount;) {
+      const size = Math.min(
+        lineCount - offset,
+        Math.floor((pageBottom - y - 4) / 4),
+      );
+      let x = margin;
+      cells.forEach((lines, i) => {
+        if (offset < lines.length)
+          doc.text(lines.slice(offset, offset + size), x + 2, y + 4, {
+            lineHeightFactor: 4 / (9 * 0.352778),
+          });
+        x += widths[i];
+      });
+      y += size * 4 + 4;
+      doc.setDrawColor(200);
+      doc.line(margin, y, margin + totalWidth, y);
+      offset += size;
+      if (offset < lineCount) {
+        doc.addPage();
+        header();
+      }
+    }
+  }
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    doc.setPage(page);
+    doc.text(page + " / " + pages, margin + totalWidth, 202, {
+      align: "right",
+    });
+  }
+  doc.save("RedLub-listagem-" + day + ".pdf");
 }
 async function pdf(id, dia, list) {
   const doc = new jsPDF();
