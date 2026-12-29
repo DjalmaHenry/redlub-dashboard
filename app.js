@@ -974,11 +974,118 @@ const collectedAt = (value) =>
   new Date(value.replace(" ", "T") + "Z").toLocaleString("pt-BR", {
     timeZone: "America/Recife",
   });
-async function followRoute(id) {
-  main.innerHTML =
-    '<div class="row"><a href="/">Voltar ao painel</a></div><h1>Acompanhar roteiro</h1><p id="live-status" role="status"></p><div id="map"></div><div id="live-stops"></div>';
+function followRoute(id) {
+  main.classList.add("live-route");
+  main.innerHTML = `
+    <a class="live-back" href="/">Voltar ao painel</a>
+    <div class="live-heading"><h1>Acompanhar roteiro</h1><p id="live-status" role="status">Carregando roteiro…</p></div>
+    <div class="live-grid">
+      <div class="live-map-panel">
+        <div class="live-toolbar"><h2>Mapa do roteiro</h2><div><button id="live-fit">Ver todos os pontos</button><button id="live-driver" disabled>Localizar motorista</button></div></div>
+        <div id="map" aria-label="Mapa do roteiro"></div>
+        <div class="live-map-caption"><span id="live-position">Aguardando localização do motorista</span><small class="live-legend"><span>GPS da coleta</span><span>Endereço cadastrado</span></small></div>
+      </div>
+      <div class="live-sidebar">
+        <div class="live-progress"><h2>Progresso da coleta</h2><p id="live-count"></p><progress id="live-progress" value="0" max="1" aria-label="Progresso da coleta"></progress></div>
+        <div class="live-filters" role="group" aria-label="Filtrar paradas"></div>
+        <div id="live-stops" aria-label="Paradas do roteiro"></div>
+      </div>
+    </div>`;
   let markers,
+    position,
+    coords = [],
+    records,
+    filter = "done",
     first = true;
+  const pins = new Map();
+  const groups = [
+    ["done", "Coletados"],
+    ["pending", "Pendentes"],
+    ["deferred", "Adiados"],
+  ];
+  function focusPin(key) {
+    const pin = pins.get(key);
+    if (!pin) return;
+    map.setView(pin.getLatLng(), Math.max(14, map.getZoom()));
+    pin.openTooltip();
+  }
+  function renderStops() {
+    const rows = records[filter];
+    $(".live-filters").innerHTML = groups
+      .map(
+        ([key, label]) =>
+          '<button data-filter="' +
+          key +
+          '" aria-pressed="' +
+          (filter === key) +
+          '">' +
+          label +
+          " <b>" +
+          records[key].length +
+          "</b></button>",
+      )
+      .join("");
+    $("#live-stops").innerHTML = rows.length
+      ? "<ol>" +
+        rows
+          .map((stop, index) => {
+            const stamp = stop.feito || stop.adiado;
+            const gps = Number.isFinite(stop.lat) && Number.isFinite(stop.lng);
+            const content =
+              "<span>" +
+              (filter === "done" ? index + 1 : stop.ordem) +
+              "</span><div><b>" +
+              esc(stop.nome) +
+              "</b><small>" +
+              esc(stop.endereco || "Endereço pendente") +
+              "</small>" +
+              (stamp ? "<time>" + esc(collectedAt(stamp)) + "</time>" : "") +
+              (stop.feito
+                ? "<small>" +
+                  (gps
+                    ? "GPS da coleta registrado"
+                    : "GPS da coleta indisponível") +
+                  "</small>"
+                : "") +
+              "</div>";
+            return (
+              "<li>" +
+              (pins.has(stop.cliente)
+                ? '<button class="live-stop" data-point="' +
+                  stop.cliente +
+                  '">' +
+                  content +
+                  "</button>"
+                : '<div class="live-stop">' + content + "</div>") +
+              (gps
+                ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' +
+                  encodeURIComponent(xy(stop).join(",")) +
+                  '">Abrir local da coleta</a>'
+                : "") +
+              "</li>"
+            );
+          })
+          .join("") +
+        "</ol>"
+      : "<p>Nenhuma parada neste status.</p>";
+  }
+  $(".live-filters").onclick = (e) => {
+    const button = e.target.closest("button[data-filter]");
+    if (!button || !records) return;
+    filter = button.dataset.filter;
+    renderStops();
+    $(".live-filters [aria-pressed=true]").focus();
+  };
+  $("#live-stops").onclick = (e) => {
+    const button = e.target.closest("[data-point]");
+    if (button) focusPin(Number(button.dataset.point));
+  };
+  $("#live-fit").onclick = () => {
+    if (coords.length)
+      map.fitBounds(coords, { padding: [28, 28], maxZoom: 13 });
+  };
+  $("#live-driver").onclick = () => focusPin("driver");
+
   async function refresh() {
     try {
       const { route, paradas, posicao, base, today } = await api(
@@ -989,110 +1096,97 @@ async function followRoute(id) {
         regionalMap(map);
         markers = L.layerGroup().addTo(map);
       }
-      markers.clearLayers();
       const finished = route.concluido || route.expira < today;
       const done = paradas
         .filter((p) => p.feito)
         .sort((a, b) => a.feito.localeCompare(b.feito));
-      const deferred = paradas.filter((p) => p.adiado);
-      const pending = paradas.filter((p) => !p.feito && !p.adiado);
-      const coords = [xy(base)];
-      L.circleMarker(xy(base), { radius: 6, color: "#006343" })
-        .bindTooltip("Base RedLub")
-        .addTo(markers);
-      $("#live-stops").innerHTML = [
-        ["Coletados", done, "#006343"],
-        ["Pendentes", pending, "#245690"],
-        ["Adiados", deferred, "#9a5400"],
-      ]
-        .map(([label, stops, color]) => {
-          const items = stops.map((p, i) => {
-            const gps = p.lat != null && p.lng != null;
-            const location = gps ? xy(p) : [p.cliente_lat, p.cliente_lng];
-            if (location.every(Number.isFinite)) {
-              coords.push(location);
-              L.circleMarker(location, { radius: 8, color, fillOpacity: 0.8 })
-                .bindTooltip(esc(i + 1 + ". " + p.nome))
-                .addTo(markers);
-            }
-            const stamp = p.feito || p.adiado;
-            const where = gps
-              ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' +
-                encodeURIComponent(location.join(",")) +
-                '">Local da coleta</a>'
-              : p.feito
-                ? "GPS da coleta indisponível"
-                : "";
-            return (
-              "<li><b>" +
-              esc(p.nome) +
-              "</b><small>" +
-              esc(p.endereco || "Endereço pendente") +
-              (stamp ? " · " + esc(collectedAt(stamp)) : "") +
-              "</small>" +
-              where +
-              "</li>"
-            );
-          });
-          return (
-            "<article><h2>" +
-            label +
-            " · " +
-            stops.length +
-            "</h2>" +
-            (items.length
-              ? "<ol>" + items.join("") + "</ol>"
-              : "<p>Nenhum.</p>") +
-            "</article>"
-          );
-        })
-        .join("");
-      const actual = done
-        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
-        .map(xy);
-      if (actual.length > 1)
-        L.polyline(actual, { color: "#006343", dashArray: "6 6" }).addTo(
-          markers,
-        );
-      const age = posicao
-        ? Math.max(0, Math.floor(Date.now() / 1000) - posicao.atualizado)
-        : null;
-      if (posicao) {
-        coords.push(xy(posicao));
-        L.circleMarker(xy(posicao), {
-          radius: 10,
-          color: "#fff",
-          weight: 3,
-          fillColor: "#245690",
+      records = {
+        done,
+        pending: paradas.filter((p) => !p.feito && !p.adiado),
+        deferred: paradas.filter((p) => p.adiado),
+      };
+      if (first && !done.length && records.pending.length) filter = "pending";
+      const openPin = [...pins].find(([, pin]) => pin.isTooltipOpen())?.[0];
+      markers.clearLayers();
+      pins.clear();
+      coords = [xy(base)];
+      const addPin = (key, loc, label, fill) => {
+        const pin = L.circleMarker(loc, {
+          radius: key === "driver" ? 10 : 7,
+          color: "#E4002B",
+          weight: 2,
+          fillColor: fill,
           fillOpacity: 1,
         })
-          .bindTooltip("Última posição do motorista")
+          .bindTooltip(esc(label))
           .addTo(markers);
-        if (posicao.precisao != null)
-          L.circle(xy(posicao), {
-            radius: posicao.precisao,
-            color: "#245690",
+        pins.set(key, pin);
+        coords.push(loc);
+      };
+      addPin("base", xy(base), "Base RedLub", "#fff");
+      for (const [key] of groups) {
+        records[key].forEach((stop, index) => {
+          const gps = Number.isFinite(stop.lat) && Number.isFinite(stop.lng);
+          const loc = gps ? xy(stop) : [stop.cliente_lat, stop.cliente_lng];
+          if (loc.every(Number.isFinite))
+            addPin(
+              stop.cliente,
+              loc,
+              (key === "done" ? index + 1 : stop.ordem) + ". " + stop.nome,
+              gps ? "#E4002B" : "#fff",
+            );
+        });
+      }
+      const actual = done.filter((p) => xy(p).every(Number.isFinite)).map(xy);
+      if (actual.length > 1)
+        L.polyline(actual, {
+          color: "#E4002B",
+          dashArray: "5 6",
+          interactive: false,
+        }).addTo(markers);
+      position = posicao;
+      if (position) {
+        addPin(
+          "driver",
+          xy(position),
+          "Última posição do motorista",
+          "#E4002B",
+        );
+        if (position.precisao != null)
+          L.circle(xy(position), {
+            radius: position.precisao,
+            color: "#E4002B",
             weight: 1,
-            fillOpacity: 0.1,
+            fillOpacity: 0.08,
             interactive: false,
           }).addTo(markers);
       }
+      if (openPin != null) pins.get(openPin)?.openTooltip();
+      $("#live-driver").disabled = !position;
+      const age = position
+        ? Math.max(0, Math.floor(Date.now() / 1000) - position.atualizado)
+        : null;
       $("#live-status").textContent =
         date(route.dia) +
         " · " +
-        (finished
-          ? "Roteiro encerrado"
-          : age != null && age <= 60
-            ? "Localização recente"
-            : "Aguardando posição recente") +
-        (posicao
-          ? " · Última posição às " +
-            new Date(posicao.atualizado * 1000).toLocaleTimeString("pt-BR", {
-              timeZone: "America/Recife",
-            })
-          : "");
+        (finished ? "Roteiro encerrado" : "Acompanhamento ativo");
+      $("#live-position").textContent = position
+        ? (age <= 60 ? "GPS recebido às " : "Último GPS às ") +
+          new Date(position.atualizado * 1000).toLocaleTimeString("pt-BR", {
+            timeZone: "America/Recife",
+          })
+        : "Aguardando localização do motorista";
+      $("#live-count").textContent =
+        done.length + " de " + paradas.length + " coletadas";
+      $("#live-progress").max = paradas.length || 1;
+      $("#live-progress").value = done.length;
+      const signature = JSON.stringify(records);
+      if (signature !== lastStops) {
+        renderStops();
+        lastStops = signature;
+      }
       if (first) {
-        map.fitBounds(coords, { padding: [30, 30], maxZoom: 13 });
+        $("#live-fit").click();
         first = false;
       }
       if (!finished) setTimeout(refresh, 10000);
@@ -1101,8 +1195,10 @@ async function followRoute(id) {
       setTimeout(refresh, 10000);
     }
   }
-  await refresh();
+  let lastStops;
+  return refresh();
 }
+
 let locationWatch = null;
 let trackingAttempted = false;
 let lastLocationSent = 0;
