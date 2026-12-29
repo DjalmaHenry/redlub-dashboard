@@ -1103,64 +1103,67 @@ async function followRoute(id) {
   }
   await refresh();
 }
-let locationWatch = null,
-  lastLocationSent = 0,
-  trackingMessage = "";
+let locationWatch = null;
+let trackingAttempted = false;
+let lastLocationSent = 0;
+let trackingMessage = "";
 function stopLocationSharing() {
   if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
   locationWatch = null;
 }
 window.addEventListener("pagehide", stopLocationSharing);
-function renderLocationSharing() {
-  const button = $("#share-location"),
-    message = $("#share-status");
-  if (!button) return;
-  button.textContent =
-    locationWatch === null
-      ? "Compartilhar localização"
-      : "Parar compartilhamento";
-  message.textContent = trackingMessage;
-  button.onclick = () => {
-    if (locationWatch !== null) {
-      stopLocationSharing();
-      trackingMessage = "Compartilhamento pausado.";
-    } else if (navigator.geolocation) {
-      trackingMessage = "Aguardando localização e permissão do celular.";
-      lastLocationSent = 0;
-      locationWatch = navigator.geolocation.watchPosition(
-        async ({ coords }) => {
-          if (locationWatch === null || Date.now() - lastLocationSent < 10000)
-            return;
-          lastLocationSent = Date.now();
-          try {
-            await api("dia/localizacao", {
-              lat: coords.latitude,
-              lng: coords.longitude,
-              precisao: coords.accuracy,
-            });
-            if (locationWatch !== null)
-              trackingMessage =
-                "Localização compartilhada enquanto esta página estiver aberta.";
-          } catch (error) {
-            if (locationWatch !== null) trackingMessage = error.message;
-          }
-          renderLocationSharing();
-        },
-        (error) => {
-          if (error.code === 1) stopLocationSharing();
-          trackingMessage =
-            error.code === 1
-              ? "Permita o acesso à localização no navegador."
-              : "GPS indisponível no momento.";
-          renderLocationSharing();
-        },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 },
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && token) {
+    trackingAttempted = false;
+    driver();
+  }
+});
+function setTrackingMessage(value) {
+  trackingMessage = value;
+  const message = $("#share-status");
+  if (message) message.textContent = value;
+}
+function startLocationSharing() {
+  if (trackingAttempted) {
+    setTrackingMessage(trackingMessage);
+    return;
+  }
+  trackingAttempted = true;
+  if (!navigator.geolocation) {
+    setTrackingMessage("GPS indisponível neste navegador.");
+    return;
+  }
+  setTrackingMessage("Aguardando localização do celular.");
+  lastLocationSent = 0;
+  locationWatch = navigator.geolocation.watchPosition(
+    async ({ coords }) => {
+      if (locationWatch === null || Date.now() - lastLocationSent < 10000)
+        return;
+      lastLocationSent = Date.now();
+      try {
+        await api("dia/localizacao", {
+          lat: coords.latitude,
+          lng: coords.longitude,
+          precisao: coords.accuracy,
+        });
+        if (locationWatch !== null)
+          setTrackingMessage(
+            "Localização compartilhada enquanto esta página estiver aberta.",
+          );
+      } catch (error) {
+        if (locationWatch !== null) setTrackingMessage(error.message);
+      }
+    },
+    (error) => {
+      if (error.code === 1) stopLocationSharing();
+      setTrackingMessage(
+        error.code === 1
+          ? "Localização bloqueada nas permissões do navegador."
+          : "GPS indisponível no momento.",
       );
-    } else {
-      trackingMessage = "Seu navegador não oferece localização.";
-    }
-    renderLocationSharing();
-  };
+    },
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 },
+  );
 }
 async function driver() {
   document.body.classList.add("driver");
@@ -1202,9 +1205,9 @@ async function driver() {
   if (!finished) {
     const controls = document.createElement("article");
     controls.innerHTML =
-      '<div class="row"><button id="extra">Adicionar cliente</button><button id="share-location">Compartilhar localização</button><button id="finish" class="primary">Concluir roteiro</button></div><small id="share-status" role="status"></small>';
+      '<div class="row"><button id="extra">Adicionar cliente</button><button id="finish" class="primary">Concluir roteiro</button></div><small id="share-status" role="status"></small>';
     main.append(controls);
-    renderLocationSharing();
+    startLocationSharing();
     $("#finish").disabled = !!open.length;
     $("#finish").onclick = (e) => act(e.currentTarget, { acao: "concluir" });
     $("#extra").onclick = () => {
