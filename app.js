@@ -84,13 +84,7 @@ async function start() {
     chosen = chosen.map(({ id }) => client(id)).filter((c) => c && !busy(c));
   }
   day ??= data.today;
-  $("nav").innerHTML = [
-    "Coletas",
-    "Clientes",
-    "Roteiros",
-    "Recolhimentos",
-    "Sair",
-  ]
+  $("nav").innerHTML = ["Coletas", "Roteiros", "Recolhimentos", "Sair"]
     .map(
       (v) =>
         '<button class="' +
@@ -102,9 +96,7 @@ async function start() {
     .join("");
   $("nav")
     .querySelectorAll("button")
-    .forEach((b, i) =>
-      icon(b, [Truck, Users, Route, ClipboardList, LogOut][i]),
-    );
+    .forEach((b, i) => icon(b, [Truck, Route, ClipboardList, LogOut][i]));
   $("nav").onclick = async (e) => {
     const target = e.target.closest("button");
     if (!target) return;
