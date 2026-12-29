@@ -67,6 +67,7 @@ async function start() {
     return login();
   }
   day ??= data.today;
+  chosen = chosen.map(({ id }) => client(id)).filter((c) => c && !busy(c));
   $("nav").innerHTML = [
     "Coletas",
     "Clientes",
@@ -567,9 +568,7 @@ function draw() {
 }
 function edit(c) {
   const addressKeys = ["cep", "rua", "numero", "cidade"];
-  const legacyAddress = Boolean(
-    c.endereco && !addressKeys.some((key) => c[key]),
-  );
+  const legacyAddress = Boolean(c.endereco && !c.rua && !c.cidade);
   const fields = {
     nome: "Cliente",
     regiao: "Região",
@@ -579,7 +578,7 @@ function edit(c) {
     horario: "Horário solicitado (opcional)",
     obs: "Observações",
     ...(legacyAddress
-      ? { endereco: "Endereço" }
+      ? { cep: "CEP", endereco: "Endereço" }
       : { cep: "CEP", rua: "Rua", numero: "Número", cidade: "Cidade / UF" }),
     pix: "Chave Pix",
     valor_pix: "Valor do Pix (R$)",
@@ -613,10 +612,51 @@ function edit(c) {
           "></label>",
       )
       .join("") +
-    '<div class="row"><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' +
+    '<small class="origin" id="cep-status" role="status"></small><div class="row"><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' +
     encodeURIComponent([c.nome, c.regiao, "PE"].join(" ")) +
     '">Google Maps</a><button type="button" id="pick">Fixar no mapa</button><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
   dialog.showModal();
+  const form = dialog.querySelector("form");
+  let lookedUpCep, neighborhood;
+  form.elements.cep.oninput = async () => {
+    const input = form.elements.cep;
+    const message = form.querySelector("#cep-status");
+    const cep = input.value.replace(/\D/g, "");
+    input.value = cep.slice(0, 8).replace(/^(\d{5})(\d)/, "$1-$2");
+    lookedUpCep = neighborhood = null;
+    message.textContent = "";
+    if (cep.length !== 8) return;
+    const original = Object.fromEntries(new FormData(form));
+    message.textContent = "Consultando CEP…";
+    try {
+      const address = await api("cep?cep=" + cep);
+      if (!form.isConnected || input.value.replace(/\D/g, "") !== cep) return;
+      if (legacyAddress) {
+        const suggestion = [address.rua, address.bairro, address.cidade]
+          .filter(Boolean)
+          .join(", ");
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.textContent = "Usar endereço do CEP";
+        apply.onclick = () => {
+          form.elements.endereco.value = suggestion + ", " + input.value;
+          message.textContent = "Complete o número do imóvel no endereço.";
+        };
+        message.replaceChildren(suggestion + " ", apply);
+        return;
+      }
+      for (const key of ["rua", "cidade"]) {
+        if (address[key] && form.elements[key].value === original[key])
+          form.elements[key].value = address[key];
+      }
+      lookedUpCep = input.value;
+      neighborhood = address.bairro;
+      message.textContent = "Confira o endereço e preencha o número.";
+    } catch (error) {
+      if (form.isConnected && input.value.replace(/\D/g, "") === cep)
+        message.textContent = error.message;
+    }
+  };
   $("#cancel").onclick = () => {
     map.picked = null;
     dialog.close();
@@ -639,7 +679,13 @@ function edit(c) {
       const changed = addressKeys.some((key) => obj[key] !== (c[key] || ""));
       obj.endereco =
         changed || !c.endereco
-          ? [obj.rua, obj.numero, obj.cidade, obj.cep]
+          ? [
+              obj.rua,
+              obj.numero,
+              lookedUpCep === obj.cep && neighborhood,
+              obj.cidade,
+              obj.cep,
+            ]
               .filter(Boolean)
               .join(", ")
           : c.endereco;
@@ -657,7 +703,6 @@ function edit(c) {
       ultima: obj.ultima || null,
     });
     dialog.close();
-    chosen = [];
     await start();
   };
 }
@@ -791,6 +836,47 @@ async function pdf(id, dia, list) {
   }
   doc.save("RedLub-" + dia + ".pdf");
 }
+function editRouteOrder(route, stops) {
+  const ids = stops.filter((s) => !s.feito && !s.adiado).map((s) => s.cliente);
+  const anterior = [...ids];
+  dialog.innerHTML =
+    '<h2>Editar ordem das paradas</h2><ol></ol><div class="row"><button>Cancelar</button><button class="primary">Salvar ordem</button></div><output role="status"></output>';
+  const [cancel, save] = dialog.querySelectorAll(".row button");
+  cancel.onclick = () => dialog.close();
+  function render() {
+    const list = dialog.querySelector("ol");
+    list.replaceChildren();
+    ids.forEach((id, index) => {
+      const item = document.createElement("li");
+      item.textContent = client(id)?.nome || String(id);
+      for (const delta of [-1, 1]) {
+        const button = document.createElement("button");
+        button.textContent = delta < 0 ? "Subir" : "Descer";
+        button.disabled = index + delta < 0 || index + delta >= ids.length;
+        button.onclick = () => {
+          [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
+          render();
+        };
+        item.append(" ", button);
+      }
+      list.append(item);
+    });
+    save.disabled = ids.every((id, i) => id === anterior[i]);
+  }
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      await api("rota/ordem", { id: route.id, ids, anterior });
+      dialog.close();
+      await start();
+    } catch (error) {
+      dialog.querySelector("output").textContent = error.message;
+      save.disabled = false;
+    }
+  };
+  render();
+  dialog.showModal();
+}
 function historyView() {
   main.innerHTML =
     '<h1>Roteiros</h1><div id="map"></div><div id="history"></div>';
@@ -834,6 +920,16 @@ function historyView() {
         start();
       }
     };
+    if (
+      !route.concluido &&
+      route.expira >= data.today &&
+      stops.filter((s) => !s.feito && !s.adiado).length > 1
+    ) {
+      const editOrder = document.createElement("button");
+      editOrder.textContent = "Editar ordem";
+      editOrder.onclick = () => editRouteOrder(route, stops);
+      a.querySelector(".row").append(editOrder);
+    }
     $("#history").append(a);
   }
 }

@@ -351,6 +351,74 @@ export default {
       }
       return reply(id);
     }
+    if (path === "/api/cep" && req.method === "GET") {
+      const cep = url.searchParams.get("cep");
+      if (!/^\d{8}$/.test(cep || ""))
+        return reply({ error: "Informe oito dígitos." }, 400);
+      try {
+        const response = await fetch(
+          "https://viacep.com.br/ws/" + cep + "/json/",
+          { signal: AbortSignal.timeout(5000) },
+        );
+        if (!response.ok) throw Error();
+        const result = await response.json();
+        if (result.erro) return reply({ error: "CEP não encontrado." }, 404);
+        return reply({
+          rua: result.logradouro,
+          bairro: result.bairro,
+          cidade: result.localidade + " - " + result.uf,
+        });
+      } catch {
+        return reply(
+          {
+            error:
+              "ViaCEP indisponível. Você pode preencher o endereço manualmente.",
+          },
+          502,
+        );
+      }
+    }
+    if (path === "/api/rota/ordem" && body) {
+      const { id, ids, anterior } = body;
+      if (
+        ![ids, anterior].every(
+          (v) =>
+            Array.isArray(v) && v.length > 0 && v.every(Number.isSafeInteger),
+        ) ||
+        ids.length !== anterior.length ||
+        new Set(ids).size !== ids.length ||
+        !ids.every((cliente) => anterior.includes(cliente))
+      )
+        return reply({ error: "Ordem inválida." }, 400);
+      const result = await query(
+        `
+        WITH anteriores AS MATERIALIZED (
+          SELECT cliente, ordem FROM paradas WHERE rota=? AND feito IS NULL AND adiado IS NULL ORDER BY ordem
+        ), posicoes AS MATERIALIZED (
+          SELECT ordem, row_number() OVER (ORDER BY ordem)-1 AS posicao FROM anteriores
+        )
+        UPDATE paradas SET ordem=(SELECT ordem FROM posicoes JOIN json_each(?) ON key=posicao WHERE value=paradas.cliente)
+        WHERE rota=? AND cliente IN (SELECT cliente FROM anteriores)
+          AND (SELECT json_group_array(cliente) FROM anteriores)=?
+          AND EXISTS (SELECT 1 FROM rotas WHERE id=? AND concluido IS NULL AND expira>=?)
+      `,
+        id,
+        JSON.stringify(ids),
+        id,
+        JSON.stringify(anterior),
+        id,
+        today,
+      ).run();
+      return result.meta.changes
+        ? reply(true)
+        : reply(
+            {
+              error:
+                "As paradas mudaram. Atualize o roteiro e tente novamente.",
+            },
+            409,
+          );
+    }
     if (path === "/api/encerrar" && body) {
       await db.batch([
         query("UPDATE rotas SET expira='' WHERE id=?", body.id),
