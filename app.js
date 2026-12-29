@@ -25,6 +25,7 @@ function icon(target, shape) {
   target.prepend(el);
 }
 import "./style.css";
+import { showFinance } from "./financeiro.js";
 import { readPaid } from "./mcc.mjs";
 import L from "leaflet";
 import QR from "qrcode";
@@ -122,7 +123,8 @@ async function start() {
   };
   if (view === "Recolhimentos") return records(day.slice(0, 7));
   if (view === "Roteiros") return historyView();
-  if (view === "Financeiro") return paidReport();
+  if (view === "Financeiro")
+    return showFinance({ main, api, esc, openReport: paidReport });
   const regions = [
     ...new Set(
       data.clientes.map((c) => c.regiao?.trim().toLowerCase()).filter(Boolean),
@@ -1557,7 +1559,9 @@ function paidReport() {
     "Observações",
   ];
   main.innerHTML =
-    '<section class="paid"><h1>Contas pagas</h1><label>Abrir relatório do MCC (.html)<input type="file" accept=".html,.htm"></label><p>Consulta local. O arquivo fica neste dispositivo.</p><div role="status"></div></section>';
+    '<section class="paid"><button type="button" data-return-finance>Voltar ao Financeiro</button><h1>Contas pagas</h1><label>Abrir relatório do MCC (.html)<input type="file" accept=".html,.htm"></label><p>Consulta local. O arquivo fica neste dispositivo.</p><div role="status"></div></section>';
+  $("[data-return-finance]").onclick = () =>
+    showFinance({ main, api, esc, openReport: paidReport });
   const file = $(".paid input"),
     out = $(".paid [role=status]");
   file.onchange = async () => {

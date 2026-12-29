@@ -3,6 +3,7 @@ node_modules/
 .env*
 .dev.vars*
 *.sql
+!migrations/005-financeiro.sql
 public/app.*
 *.txt
 

@@ -245,6 +245,84 @@ export default {
       ).run();
       return reply(true);
     }
+    if (path === "/api/financeiro") {
+      if (req.method === "GET") {
+        const { results } = await query(
+          "SELECT * FROM financeiro WHERE excluido=0 ORDER BY movimento DESC, id",
+        ).all();
+        return reply({ lancamentos: results });
+      }
+      if (req.method !== "POST" || !body) return reply({}, 405);
+      const { id, tipo, movimento, vencimento, liquidacao, valor_centavos } =
+        body;
+      const invalid = () =>
+        reply({ error: "Confira os dados do lançamento." }, 400);
+      const missing = () => reply({ error: "Lançamento não encontrado." }, 404);
+      if (
+        id != null &&
+        (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id))
+      )
+        return invalid();
+      if (body.excluir === true) {
+        if (!id) return invalid();
+        const result = await query(
+          "UPDATE financeiro SET excluido=1 WHERE id=? AND excluido=0",
+          id,
+        ).run();
+        return result.meta.changes ? reply({ id }) : missing();
+      }
+      const validDate = (value) => {
+        if (typeof value !== "string" || !/^\d{4}-\d\d-\d\d$/.test(value))
+          return false;
+        const parsed = new Date(value);
+        return (
+          Number.isFinite(+parsed) &&
+          parsed.toISOString().slice(0, 10) === value
+        );
+      };
+      const fields = [
+        "descricao",
+        "pessoa",
+        "conta",
+        "documento",
+        "observacao",
+      ].map((key) => body[key] ?? "");
+      if (
+        !["despesa", "receita"].includes(tipo) ||
+        fields.some(
+          (value) => typeof value !== "string" || value.length > 2000,
+        ) ||
+        !fields[0].trim() ||
+        !validDate(movimento) ||
+        !validDate(vencimento) ||
+        (liquidacao != null && !validDate(liquidacao)) ||
+        !Number.isSafeInteger(valor_centavos) ||
+        valor_centavos <= 0
+      )
+        return invalid();
+      const entryId = id ?? crypto.randomUUID();
+      const values = [
+        tipo,
+        ...fields.map((value) => value.trim()),
+        movimento,
+        vencimento,
+        liquidacao ?? null,
+        valor_centavos,
+        entryId,
+      ];
+      if (id) {
+        const result = await query(
+          "UPDATE financeiro SET tipo=?,descricao=?,pessoa=?,conta=?,documento=?,observacao=?,movimento=?,vencimento=?,liquidacao=?,valor_centavos=? WHERE id=? AND excluido=0",
+          ...values,
+        ).run();
+        return result.meta.changes ? reply({ id }) : missing();
+      }
+      await query(
+        "INSERT INTO financeiro (tipo,descricao,pessoa,conta,documento,observacao,movimento,vencimento,liquidacao,valor_centavos,id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        ...values,
+      ).run();
+      return reply({ id: entryId });
+    }
     if (path === "/api/recolhimentos") {
       if (body) {
         const { id, dia, litros, km, detergente, motorista, cliente } = body;

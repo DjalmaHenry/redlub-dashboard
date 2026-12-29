@@ -1,0 +1,183 @@
+.finance,
+.finance dialog {
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #171717;
+  background: #fff;
+}
+.finance {
+  border: 1px solid #ddd;
+  border-radius: 0;
+  padding: clamp(12px, 3vw, 28px);
+  min-width: 0;
+}
+.finance h1 {
+  font-size: clamp(27px, 4vw, 43px);
+  letter-spacing: -0.04em;
+  margin: 0 0 16px;
+}
+.finance :is(button, select, input) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #b6b6bb;
+  background: #fff;
+  border-radius: 4px;
+  padding: 9px;
+  min-width: 0;
+}
+.finance label {
+  display: grid;
+  align-content: end;
+  gap: 5px;
+  font-size: 13px;
+}
+.finance :focus-visible {
+  outline: 2px solid #e4002b;
+  outline-offset: 2px;
+}
+.finance [hidden] {
+  display: none;
+}
+.fin-actions,
+.fin-tabs,
+.fin-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: end;
+  padding: 12px 0;
+  border-bottom: 1px solid #ddd;
+}
+.fin-tabs button[aria-pressed="true"] {
+  border-color: #e4002b;
+  font-weight: 700;
+  border-bottom-width: 3px;
+}
+.fin-tabs button:last-child {
+  margin-inline-start: auto;
+}
+.fin-actions button[data-action="new"],
+.finance button[type="submit"] {
+  background: #e4002b;
+  color: white;
+  border-color: #e4002b;
+  font-weight: 700;
+}
+.finance button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fin-table {
+  max-height: 60vh;
+  overflow: auto;
+  border-top: 1px solid #bbb;
+}
+.fin-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.fin-table :is(th, td) {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid #ddd;
+  white-space: nowrap;
+}
+.fin-table th {
+  background: #f7f7f8;
+  position: sticky;
+  top: 0;
+}
+.fin-table .selected {
+  background: #f7f7f8;
+  box-shadow: inset 3px 0 #e4002b;
+}
+.finance .fin-select {
+  padding: 0;
+  border: 0;
+  white-space: normal;
+  text-align: left;
+  font-weight: 700;
+  background: transparent;
+}
+.finance dialog {
+  width: min(660px, calc(100% - 24px));
+  padding: 22px;
+  border: 1px solid #bbb;
+}
+.finance dialog::backdrop {
+  background: #0006;
+}
+.fin-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.fin-form label:has([name="descricao"]),
+.fin-form label:has([name="pessoa"]),
+.fin-form label:has([name="observacao"]) {
+  grid-column: 1/-1;
+}
+.finance [role="alert"] {
+  color: #b00020;
+}
+.fin-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+.fin-totals div {
+  border-top: 3px solid #e4002b;
+  padding: 12px;
+  background: #f7f7f8;
+}
+.fin-totals dd {
+  margin: 4px 0 0;
+  font-size: clamp(16px, 2vw, 23px);
+  font-weight: 700;
+}
+@media (max-width: 740px) {
+  .fin-table table,
+  .fin-table tbody,
+  .fin-table tr,
+  .fin-table td {
+    display: block;
+  }
+  .fin-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .fin-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid #bbb;
+    padding: 8px;
+  }
+  .fin-table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+  }
+  .fin-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: #555;
+  }
+  .fin-table td:nth-child(4) {
+    grid-row: 1;
+    grid-column: 1/-1;
+  }
+  .fin-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fin-filters label {
+    flex: 1 1 42%;
+    min-width: 0;
+  }
+  .fin-tabs button:last-child {
+    margin-inline-start: 0;
+  }
+}
