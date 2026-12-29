@@ -66,8 +66,17 @@ async function start() {
   } catch (e) {
     return login();
   }
+  try {
+    const draft = JSON.parse(localStorage.getItem("redlub-roteiro") || "null");
+    if (Array.isArray(draft?.ids)) {
+      chosen = draft.ids.map(client).filter((c) => c && !busy(c));
+      day ??= draft.day;
+      departure = draft.departure || departure;
+    }
+  } catch {
+    chosen = chosen.map(({ id }) => client(id)).filter((c) => c && !busy(c));
+  }
   day ??= data.today;
-  chosen = chosen.map(({ id }) => client(id)).filter((c) => c && !busy(c));
   $("nav").innerHTML = [
     "Coletas",
     "Clientes",
@@ -100,7 +109,6 @@ async function start() {
     }
     status = "Todos";
     region = search = "";
-    chosen = [];
     start();
   };
   if (view === "Recolhimentos") return records(day.slice(0, 7));
@@ -129,12 +137,10 @@ async function start() {
   $("#region").value = region;
   $("#region").onchange = (e) => {
     region = e.target.value;
-    chosen = [];
     draw();
   };
   $("#day").onchange = (e) => {
     day = e.target.value || data.today;
-    chosen = [];
     draw();
   };
   $("#q").oninput = (e) => {
@@ -354,6 +360,17 @@ function toggle(c) {
   chosen = chosen.includes(c) ? chosen.filter((x) => x !== c) : [...chosen, c];
   draw();
 }
+function saveDraft() {
+  try {
+    localStorage.setItem(
+      "redlub-roteiro",
+      JSON.stringify({ ids: chosen.map((c) => c.id), day, departure }),
+    );
+  } catch {
+    return false;
+  }
+  return true;
+}
 function distance(a, b) {
   return Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 110);
 }
@@ -421,6 +438,7 @@ function orderStops(clients) {
   return { stops, elapsed: clock - start, late };
 }
 function draw() {
+  const draftSaved = saveDraft();
   const all = data.clientes.filter(
     (c) =>
       (!region || c.regiao?.trim().toLowerCase() === region) &&
@@ -458,7 +476,6 @@ function draw() {
       (b, i) =>
         (b.onclick = () => {
           status = Object.keys(groups)[i];
-          chosen = [];
           draw();
         }),
     );
@@ -518,11 +535,7 @@ function draw() {
     ' min</b><small>Jornada de 8h com 1h de almoço · 15 min por coleta</small></div><label>Saída<input id="departure" type="time" value="' +
     departure +
     '"></label><button class="primary" id="pdf" ' +
-    (missing ||
-    !chosen.length ||
-    chosen.length > 60 ||
-    total > shiftMinutes ||
-    day < data.today
+    (missing || !chosen.length || chosen.length > 60 || day < data.today
       ? "disabled"
       : "") +
     ">Criar roteiro</button>" +
@@ -531,9 +544,17 @@ function draw() {
         late.length +
         " parada(s) com atraso estimado no horário solicitado</small>"
       : "") +
-    (total > shiftMinutes
-      ? "<small>A seleção ultrapassa a jornada. Distribua as paradas em mais dias.</small>"
+    (draftSaved
+      ? ""
+      : "<small>O navegador não conseguiu salvar a seleção.</small>") +
+    (chosen.length
+      ? '<button id="clear-selection">Limpar seleção</button>'
       : "");
+  if ($("#clear-selection"))
+    $("#clear-selection").onclick = () => {
+      chosen = [];
+      draw();
+    };
   $("#departure").onchange = (e) => {
     if (e.target.value) departure = e.target.value;
     draw();
@@ -559,6 +580,7 @@ function draw() {
       });
       await pdf(id, day, stops);
       chosen = [];
+      saveDraft();
       view = "Roteiros";
       await start();
     } finally {
