@@ -33,6 +33,50 @@ export default {
     const body =
       req.method === "POST" ? await req.json().catch(() => null) : null;
     const today = new Date(Date.now() - 10800000).toISOString().slice(0, 10);
+    if (path === "/api/dia/localizacao") {
+      if (
+        !token ||
+        req.method !== "POST" ||
+        !body ||
+        req.headers.get("Origin") !== url.origin
+      )
+        return fail();
+      const { lat, lng, precisao } = body;
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+      )
+        return reply({ error: "Posição inválida." }, 400);
+      const result = await query(
+        `
+        INSERT INTO localizacao_motorista(rota,lat,lng,precisao,atualizado)
+        SELECT id,?,?,?,unixepoch() FROM rotas
+        WHERE id=? AND dia<=? AND expira>=? AND concluido IS NULL
+        ON CONFLICT(rota) DO UPDATE SET lat=excluded.lat,lng=excluded.lng,
+          precisao=excluded.precisao,atualizado=excluded.atualizado
+        WHERE excluded.atualizado-localizacao_motorista.atualizado>=10
+      `,
+        lat,
+        lng,
+        Number.isFinite(precisao) && precisao >= 0 ? precisao : null,
+        token,
+        today,
+        today,
+      ).run();
+      if (
+        !result.meta.changes &&
+        !(await query(
+          "SELECT id FROM rotas WHERE id=? AND dia<=? AND expira>=? AND concluido IS NULL",
+          token,
+          today,
+          today,
+        ).first())
+      )
+        return fail();
+      return reply(true);
+    }
     if (path === "/api/dia") {
       if (
         !token ||
@@ -98,7 +142,7 @@ export default {
             Math.abs(body.lat) <= 90 &&
             Math.abs(body.lng) <= 180;
           result = await query(
-            "UPDATE paradas SET feito=datetime('now'),lat=?,lng=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
+            "UPDATE paradas SET feito=strftime('%Y-%m-%d %H:%M:%f','now'),lat=?,lng=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
               open,
             valid ? body.lat : null,
             valid ? body.lng : null,
@@ -230,6 +274,28 @@ export default {
           url.searchParams.get("mes"),
         ),
       );
+    }
+    if (path === "/api/rota/acompanhamento" && req.method === "GET") {
+      const id = url.searchParams.get("id");
+      const route = await query(
+        "SELECT dia,expira,concluido FROM rotas WHERE id=?",
+        id,
+      ).first();
+      if (!route) return reply({ error: "Roteiro não encontrado." }, 404);
+      const [paradas, posicao, base] = await Promise.all([
+        list(
+          `SELECT p.cliente,p.ordem,p.feito,p.adiado,p.lat,p.lng,c.nome,c.endereco,
+          c.lat AS cliente_lat,c.lng AS cliente_lng
+          FROM paradas p JOIN clientes c ON c.id=p.cliente WHERE p.rota=? ORDER BY p.ordem`,
+          id,
+        ),
+        query(
+          "SELECT lat,lng,precisao,atualizado FROM localizacao_motorista WHERE rota=?",
+          id,
+        ).first(),
+        db.prepare("SELECT endereco,lat,lng FROM base").first(),
+      ]);
+      return reply({ route, paradas, posicao, base, today });
     }
     if (path === "/api/painel")
       return reply({

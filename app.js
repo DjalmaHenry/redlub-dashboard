@@ -32,6 +32,7 @@ const esc = (v) =>
     .replaceAll('"', "&quot;");
 const date = (v) => (v ? v.split("-").reverse().join("/") : "—");
 const token = location.hash.slice(1);
+const trackingRoute = new URLSearchParams(location.search).get("acompanhar");
 let data,
   day,
   region = "",
@@ -66,6 +67,7 @@ async function start() {
   } catch (e) {
     return login();
   }
+  if (trackingRoute) return followRoute(trackingRoute);
   try {
     const draft = JSON.parse(localStorage.getItem("redlub-roteiro") || "null");
     if (Array.isArray(draft?.ids)) {
@@ -929,7 +931,9 @@ function historyView() {
       done.map((c) => esc(c.nome)).join(" → ") +
       '</p><div class="row"><button>Ver sequência</button><button>PDF</button><a href="' +
       link(id) +
-      '" target="_blank">Motorista</a><button>Encerrar</button></div>';
+      '" target="_blank">Motorista</a><button>Encerrar</button><a href="?acompanhar=' +
+      encodeURIComponent(id) +
+      '" target="_blank">Acompanhar roteiro</a></div>';
     const buttons = a.querySelectorAll("button");
     buttons[0].onclick = () => {
       displayMap(done, done);
@@ -970,16 +974,206 @@ const collectedAt = (value) =>
   new Date(value.replace(" ", "T") + "Z").toLocaleString("pt-BR", {
     timeZone: "America/Recife",
   });
+async function followRoute(id) {
+  main.innerHTML =
+    '<div class="row"><a href="/">Voltar ao painel</a></div><h1>Acompanhar roteiro</h1><p id="live-status" role="status"></p><div id="map"></div><div id="live-stops"></div>';
+  let markers,
+    first = true;
+  async function refresh() {
+    try {
+      const { route, paradas, posicao, base, today } = await api(
+        "rota/acompanhamento?id=" + encodeURIComponent(id),
+      );
+      if (!markers) {
+        map = L.map("map", { preferCanvas: true }).setView(xy(base), 11);
+        regionalMap(map);
+        markers = L.layerGroup().addTo(map);
+      }
+      markers.clearLayers();
+      const finished = route.concluido || route.expira < today;
+      const done = paradas
+        .filter((p) => p.feito)
+        .sort((a, b) => a.feito.localeCompare(b.feito));
+      const deferred = paradas.filter((p) => p.adiado);
+      const pending = paradas.filter((p) => !p.feito && !p.adiado);
+      const coords = [xy(base)];
+      L.circleMarker(xy(base), { radius: 6, color: "#006343" })
+        .bindTooltip("Base RedLub")
+        .addTo(markers);
+      $("#live-stops").innerHTML = [
+        ["Coletados", done, "#006343"],
+        ["Pendentes", pending, "#245690"],
+        ["Adiados", deferred, "#9a5400"],
+      ]
+        .map(([label, stops, color]) => {
+          const items = stops.map((p, i) => {
+            const gps = p.lat != null && p.lng != null;
+            const location = gps ? xy(p) : [p.cliente_lat, p.cliente_lng];
+            if (location.every(Number.isFinite)) {
+              coords.push(location);
+              L.circleMarker(location, { radius: 8, color, fillOpacity: 0.8 })
+                .bindTooltip(esc(i + 1 + ". " + p.nome))
+                .addTo(markers);
+            }
+            const stamp = p.feito || p.adiado;
+            const where = gps
+              ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' +
+                encodeURIComponent(location.join(",")) +
+                '">Local da coleta</a>'
+              : p.feito
+                ? "GPS da coleta indisponível"
+                : "";
+            return (
+              "<li><b>" +
+              esc(p.nome) +
+              "</b><small>" +
+              esc(p.endereco || "Endereço pendente") +
+              (stamp ? " · " + esc(collectedAt(stamp)) : "") +
+              "</small>" +
+              where +
+              "</li>"
+            );
+          });
+          return (
+            "<article><h2>" +
+            label +
+            " · " +
+            stops.length +
+            "</h2>" +
+            (items.length
+              ? "<ol>" + items.join("") + "</ol>"
+              : "<p>Nenhum.</p>") +
+            "</article>"
+          );
+        })
+        .join("");
+      const actual = done
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+        .map(xy);
+      if (actual.length > 1)
+        L.polyline(actual, { color: "#006343", dashArray: "6 6" }).addTo(
+          markers,
+        );
+      const age = posicao
+        ? Math.max(0, Math.floor(Date.now() / 1000) - posicao.atualizado)
+        : null;
+      if (posicao) {
+        coords.push(xy(posicao));
+        L.circleMarker(xy(posicao), {
+          radius: 10,
+          color: "#fff",
+          weight: 3,
+          fillColor: "#245690",
+          fillOpacity: 1,
+        })
+          .bindTooltip("Última posição do motorista")
+          .addTo(markers);
+        if (posicao.precisao != null)
+          L.circle(xy(posicao), {
+            radius: posicao.precisao,
+            color: "#245690",
+            weight: 1,
+            fillOpacity: 0.1,
+            interactive: false,
+          }).addTo(markers);
+      }
+      $("#live-status").textContent =
+        date(route.dia) +
+        " · " +
+        (finished
+          ? "Roteiro encerrado"
+          : age != null && age <= 60
+            ? "Localização recente"
+            : "Aguardando posição recente") +
+        (posicao
+          ? " · Última posição às " +
+            new Date(posicao.atualizado * 1000).toLocaleTimeString("pt-BR", {
+              timeZone: "America/Recife",
+            })
+          : "");
+      if (first) {
+        map.fitBounds(coords, { padding: [30, 30], maxZoom: 13 });
+        first = false;
+      }
+      if (!finished) setTimeout(refresh, 10000);
+    } catch (error) {
+      $("#live-status").textContent = error.message + " Tentando atualizar…";
+      setTimeout(refresh, 10000);
+    }
+  }
+  await refresh();
+}
+let locationWatch = null,
+  lastLocationSent = 0,
+  trackingMessage = "";
+function stopLocationSharing() {
+  if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
+  locationWatch = null;
+}
+window.addEventListener("pagehide", stopLocationSharing);
+function renderLocationSharing() {
+  const button = $("#share-location"),
+    message = $("#share-status");
+  if (!button) return;
+  button.textContent =
+    locationWatch === null
+      ? "Compartilhar localização"
+      : "Parar compartilhamento";
+  message.textContent = trackingMessage;
+  button.onclick = () => {
+    if (locationWatch !== null) {
+      stopLocationSharing();
+      trackingMessage = "Compartilhamento pausado.";
+    } else if (navigator.geolocation) {
+      trackingMessage = "Aguardando localização e permissão do celular.";
+      lastLocationSent = 0;
+      locationWatch = navigator.geolocation.watchPosition(
+        async ({ coords }) => {
+          if (locationWatch === null || Date.now() - lastLocationSent < 10000)
+            return;
+          lastLocationSent = Date.now();
+          try {
+            await api("dia/localizacao", {
+              lat: coords.latitude,
+              lng: coords.longitude,
+              precisao: coords.accuracy,
+            });
+            if (locationWatch !== null)
+              trackingMessage =
+                "Localização compartilhada enquanto esta página estiver aberta.";
+          } catch (error) {
+            if (locationWatch !== null) trackingMessage = error.message;
+          }
+          renderLocationSharing();
+        },
+        (error) => {
+          if (error.code === 1) stopLocationSharing();
+          trackingMessage =
+            error.code === 1
+              ? "Permita o acesso à localização no navegador."
+              : "GPS indisponível no momento.";
+          renderLocationSharing();
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 },
+      );
+    } else {
+      trackingMessage = "Seu navegador não oferece localização.";
+    }
+    renderLocationSharing();
+  };
+}
 async function driver() {
   document.body.classList.add("driver");
   let rows;
   try {
     rows = await api("dia");
   } catch {
+    stopLocationSharing();
     main.textContent = "Roteiro indisponível ou expirado.";
     return;
   }
   const finished = rows[0]?.concluido;
+  if (finished) stopLocationSharing();
   const open = rows.filter((c) => !c.feito && !c.adiado);
   main.innerHTML =
     "<h1>Roteiro · " +
@@ -1008,8 +1202,9 @@ async function driver() {
   if (!finished) {
     const controls = document.createElement("article");
     controls.innerHTML =
-      '<div class="row"><button id="extra">Adicionar cliente</button><button id="finish" class="primary">Concluir roteiro</button></div>';
+      '<div class="row"><button id="extra">Adicionar cliente</button><button id="share-location">Compartilhar localização</button><button id="finish" class="primary">Concluir roteiro</button></div><small id="share-status" role="status"></small>';
     main.append(controls);
+    renderLocationSharing();
     $("#finish").disabled = !!open.length;
     $("#finish").onclick = (e) => act(e.currentTarget, { acao: "concluir" });
     $("#extra").onclick = () => {
