@@ -739,18 +739,50 @@ body:has(.live-route) {
   gap: 12px;
   flex-wrap: wrap;
 }
-.live-legend span::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 5px;
-  border: 1px solid var(--live-accent);
-  border-radius: 50%;
-  background: var(--live-accent);
+
+.live-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
-.live-legend span + span::before {
-  background: white;
+.live-symbol {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 2px solid #17171a;
+  background: #fff;
+  color: #17171a;
+  border-radius: 7px;
+}
+.live-symbol svg {
+  width: 18px;
+  height: 18px;
+}
+.live-symbol-driver {
+  border: 3px solid #fff;
+  outline: 2px solid #e4002b;
+  background: #e4002b;
+  color: #fff;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px #17171a40;
+}
+.live-symbol-driver svg {
+  width: 26px;
+  height: 26px;
+}
+.live-legend .live-symbol {
+  width: 19px;
+  height: 19px;
+  border-width: 1px;
+  border-radius: 4px;
+  outline: 0;
+  box-shadow: none;
+}
+.live-legend .live-symbol svg {
+  width: 13px;
+  height: 13px;
 }
 .live-progress {
   padding: 16px;

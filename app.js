@@ -12,6 +12,11 @@ import {
   FileText,
   ArrowRight,
   MapPinned,
+  Car,
+  Check,
+  Clock,
+  House,
+  MapPin,
 } from "lucide";
 function icon(target, shape) {
   const el = createElement(shape);
@@ -974,6 +979,19 @@ const collectedAt = (value) =>
   new Date(value.replace(" ", "T") + "Z").toLocaleString("pt-BR", {
     timeZone: "America/Recife",
   });
+const routeSymbols = {
+  driver: Car,
+  done: Check,
+  pending: MapPin,
+  deferred: Clock,
+  base: House,
+};
+function routeSymbol(kind) {
+  const badge = document.createElement("span");
+  badge.className = "live-symbol live-symbol-" + kind;
+  icon(badge, routeSymbols[kind]);
+  return badge;
+}
 function followRoute(id) {
   main.classList.add("live-route");
   main.innerHTML = `
@@ -983,7 +1001,7 @@ function followRoute(id) {
       <div class="live-map-panel">
         <div class="live-toolbar"><h2>Mapa do roteiro</h2><div><button id="live-fit">Ver todos os pontos</button><button id="live-driver" disabled>Localizar motorista</button></div></div>
         <div id="map" aria-label="Mapa do roteiro"></div>
-        <div class="live-map-caption"><span id="live-position">Aguardando localização do motorista</span><small class="live-legend"><span>GPS da coleta</span><span>Endereço cadastrado</span></small></div>
+        <div class="live-map-caption"><span id="live-position">Aguardando localização do motorista</span><small class="live-legend"></small></div>
       </div>
       <div class="live-sidebar">
         <div class="live-progress"><h2>Progresso da coleta</h2><p id="live-count"></p><progress id="live-progress" value="0" max="1" aria-label="Progresso da coleta"></progress></div>
@@ -991,6 +1009,17 @@ function followRoute(id) {
         <div id="live-stops" aria-label="Paradas do roteiro"></div>
       </div>
     </div>`;
+  for (const [kind, label] of Object.entries({
+    driver: "Motorista",
+    pending: "A coletar",
+    deferred: "Adiado",
+    done: "Coletado",
+    base: "Base",
+  })) {
+    const item = document.createElement("span");
+    item.append(routeSymbol(kind), label);
+    $(".live-legend").append(item);
+  }
   let markers,
     position,
     coords = [],
@@ -1110,20 +1139,26 @@ function followRoute(id) {
       markers.clearLayers();
       pins.clear();
       coords = [xy(base)];
-      const addPin = (key, loc, label, fill) => {
-        const pin = L.circleMarker(loc, {
-          radius: key === "driver" ? 10 : 7,
-          color: "#E4002B",
-          weight: 2,
-          fillColor: fill,
-          fillOpacity: 1,
+      const addPin = (key, loc, label, kind) => {
+        const size = kind === "driver" ? 48 : 32;
+        const pin = L.marker(loc, {
+          icon: L.divIcon({
+            className: "live-marker",
+            html: routeSymbol(kind),
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2],
+            tooltipAnchor: [0, -size / 2],
+          }),
+          title: label,
+          alt: label,
+          zIndexOffset: kind === "driver" ? 1000 : 0,
         })
           .bindTooltip(esc(label))
           .addTo(markers);
         pins.set(key, pin);
         coords.push(loc);
       };
-      addPin("base", xy(base), "Base RedLub", "#fff");
+      addPin("base", xy(base), "Base RedLub", "base");
       for (const [key] of groups) {
         records[key].forEach((stop, index) => {
           const gps = Number.isFinite(stop.lat) && Number.isFinite(stop.lng);
@@ -1133,7 +1168,7 @@ function followRoute(id) {
               stop.cliente,
               loc,
               (key === "done" ? index + 1 : stop.ordem) + ". " + stop.nome,
-              gps ? "#E4002B" : "#fff",
+              key,
             );
         });
       }
@@ -1146,12 +1181,7 @@ function followRoute(id) {
         }).addTo(markers);
       position = posicao;
       if (position) {
-        addPin(
-          "driver",
-          xy(position),
-          "Última posição do motorista",
-          "#E4002B",
-        );
+        addPin("driver", xy(position), "Última posição do motorista", "driver");
         if (position.precisao != null)
           L.circle(xy(position), {
             radius: position.precisao,
