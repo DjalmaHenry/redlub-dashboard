@@ -5,3 +5,5 @@ node_modules/
 *.sql
 public/app.*
 *.txt
+
+privado-mcc/

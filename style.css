@@ -884,3 +884,65 @@ body:has(.live-route) {
     max-height: none;
   }
 }
+.paid {
+  font:
+    15px/1.45 "Helvetica Neue",
+    Arial,
+    sans-serif;
+  background: white;
+  color: #171717;
+  border-radius: 0;
+}
+.paid input {
+  max-width: 100%;
+  display: block;
+  margin-top: 8px;
+}
+.paid .balance,
+.compactPaid p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #ddd;
+  padding-top: 12px;
+}
+.balance strong {
+  font-size: 24px;
+  border-bottom: 3px solid #e4002b;
+}
+.ledger {
+  overflow: auto;
+}
+.ledger td,
+.ledger th {
+  padding: 10px;
+  text-align: left;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ledger td:nth-child(7) {
+  text-align: right;
+  font-weight: bold;
+}
+.compactPaid {
+  display: none;
+  overflow-wrap: anywhere;
+}
+.compactPaid summary {
+  padding: 16px 0;
+  border-top: 1px solid #ddd;
+  cursor: pointer;
+}
+.compactPaid summary b {
+  display: block;
+  font-size: 18px;
+}
+@media screen and (max-width: 760px) {
+  .compactPaid {
+    display: block;
+  }
+  .ledger {
+    display: none;
+  }
+}

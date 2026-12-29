@@ -4,6 +4,7 @@ import {
   Users,
   Route,
   ClipboardList,
+  Wallet,
   LogOut,
   MapPinOff,
   ClockAlert,
@@ -24,6 +25,7 @@ function icon(target, shape) {
   target.prepend(el);
 }
 import "./style.css";
+import { readPaid } from "./mcc.mjs";
 import L from "leaflet";
 import QR from "qrcode";
 import { jsPDF } from "jspdf";
@@ -84,7 +86,13 @@ async function start() {
     chosen = chosen.map(({ id }) => client(id)).filter((c) => c && !busy(c));
   }
   day ??= data.today;
-  $("nav").innerHTML = ["Coletas", "Roteiros", "Recolhimentos", "Sair"]
+  $("nav").innerHTML = [
+    "Coletas",
+    "Roteiros",
+    "Recolhimentos",
+    "Financeiro",
+    "Sair",
+  ]
     .map(
       (v) =>
         '<button class="' +
@@ -96,7 +104,9 @@ async function start() {
     .join("");
   $("nav")
     .querySelectorAll("button")
-    .forEach((b, i) => icon(b, [Truck, Route, ClipboardList, LogOut][i]));
+    .forEach((b, i) =>
+      icon(b, [Truck, Route, ClipboardList, Wallet, LogOut][i]),
+    );
   $("nav").onclick = async (e) => {
     const target = e.target.closest("button");
     if (!target) return;
@@ -112,6 +122,7 @@ async function start() {
   };
   if (view === "Recolhimentos") return records(day.slice(0, 7));
   if (view === "Roteiros") return historyView();
+  if (view === "Financeiro") return paidReport();
   const regions = [
     ...new Set(
       data.clientes.map((c) => c.regiao?.trim().toLowerCase()).filter(Boolean),
@@ -1534,3 +1545,83 @@ async function records(month) {
   }
 }
 start();
+function paidReport() {
+  const labels = [
+    "Vencimento",
+    "Pagamento",
+    "Data movimento",
+    "Documento",
+    "Descrição",
+    "Nome",
+    "Valor",
+    "Observações",
+  ];
+  main.innerHTML =
+    '<section class="paid"><h1>Contas pagas</h1><label>Abrir relatório do MCC (.html)<input type="file" accept=".html,.htm"></label><p>Consulta local. O arquivo fica neste dispositivo.</p><div role="status"></div></section>';
+  const file = $(".paid input"),
+    out = $(".paid [role=status]");
+  file.onchange = async () => {
+    const chosenFile = file.files[0];
+    out.replaceChildren();
+    if (!chosenFile) return;
+    try {
+      const report = readPaid(await chosenFile.arrayBuffer());
+      if (file.files[0] !== chosenFile) return;
+      out.innerHTML =
+        "<p>" +
+        esc(report.period) +
+        '</p><input type="search" aria-label="Buscar no relatório" placeholder="Buscar por nome, documento ou descrição"><div></div>';
+      const query = out.querySelector("input"),
+        result = out.lastElementChild;
+      query.oninput = () => {
+        const rows = report.entries.filter((r) =>
+          r.cells
+            .join(" ")
+            .toLowerCase()
+            .includes(query.value.trim().toLowerCase()),
+        );
+        const sum = (
+          rows.reduce((a, r) => a + r.value, 0) / 100
+        ).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+        result.innerHTML =
+          '<p class="balance">' +
+          rows.length +
+          " registros <strong>" +
+          sum +
+          '</strong></p><div class="ledger"><table><thead><tr>' +
+          labels.map((l) => "<th>" + l + "</th>").join("") +
+          "</tr></thead><tbody>" +
+          rows
+            .map(
+              (r) =>
+                "<tr>" +
+                r.cells.map((v) => "<td>" + esc(v) + "</td>").join("") +
+                "</tr>",
+            )
+            .join("") +
+          '</tbody></table></div><div class="compactPaid">' +
+          rows
+            .map(
+              ({ cells: c }) =>
+                "<details><summary>" +
+                esc(c[5] || c[4]) +
+                " <b>" +
+                esc(c[6]) +
+                "</b></summary>" +
+                labels
+                  .map(
+                    (l, i) =>
+                      "<p>" + l + " <b>" + esc(c[i] || "—") + "</b></p>",
+                  )
+                  .join("") +
+                "</details>",
+            )
+            .join("") +
+          "</div>";
+      };
+      query.oninput();
+    } catch (e) {
+      out.textContent = e.message;
+    }
+  };
+}
