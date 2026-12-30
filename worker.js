@@ -19,6 +19,35 @@ async function hash(password, salt) {
   );
   return btoa(String.fromCharCode(...new Uint8Array(bits)));
 }
+function recolhimentoValues(body, previous, admin = false) {
+  const keys = [
+    "litros",
+    "km",
+    "detergente",
+    "motorista",
+    "cliente",
+    "km_inicio",
+    "km_fim",
+  ];
+  const values = keys.map((key) => {
+    if (!admin && key === "km") return previous.km ?? null;
+    return (
+      (admin && Object.hasOwn(body, key)
+        ? body[key]
+        : (body[key] ?? previous[key])) ?? null
+    );
+  });
+  if (values.some((v) => v !== null && (!Number.isFinite(v) || v < 0)))
+    return null;
+  if (values.slice(3, 5).some((v) => v !== null && !Number.isSafeInteger(v)))
+    return null;
+  const [start, end] = values.slice(5);
+  if (start !== null && end !== null) {
+    if (end < start) return null;
+    values[1] = Math.round((end - start) * 100) / 100;
+  }
+  return values;
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url),
@@ -95,6 +124,13 @@ export default {
         "SELECT * FROM rotas WHERE id=?",
         token,
       ).first();
+      if (url.searchParams.has("recolhimento") && req.method === "GET")
+        return reply(
+          (await query(
+            "SELECT * FROM recolhimentos WHERE id=?",
+            token,
+          ).first()) || {},
+        );
       if (url.searchParams.has("buscar") && !route.concluido) {
         const term = url.searchParams.get("buscar").trim();
         if (term.length < 2) return reply([]);
@@ -111,6 +147,34 @@ export default {
         const open =
           "EXISTS(SELECT 1 FROM rotas WHERE id=? AND concluido IS NULL)";
         const action = body.acao || "coletar";
+        if (action === "recolhimento") {
+          const previous =
+            (await query(
+              "SELECT * FROM recolhimentos WHERE id=?",
+              token,
+            ).first()) || {};
+          const values = recolhimentoValues(body, previous);
+          if (!values)
+            return reply(
+              {
+                error:
+                  "Confira os valores. O odômetro final deve ser igual ou maior que o inicial.",
+              },
+              400,
+            );
+          const result = await query(
+            `INSERT INTO recolhimentos(id,dia,litros,km,detergente,motorista,cliente,km_inicio,km_fim)
+              SELECT id,dia,?,?,?,?,?,?,? FROM rotas WHERE id=? AND concluido IS NULL
+              ON CONFLICT(id) DO UPDATE SET litros=excluded.litros,km=excluded.km,
+              detergente=excluded.detergente,motorista=excluded.motorista,cliente=excluded.cliente,
+              km_inicio=excluded.km_inicio,km_fim=excluded.km_fim`,
+            ...values,
+            token,
+          ).run();
+          return result.meta.changes
+            ? reply(true)
+            : reply({ error: "Roteiro concluído." }, 409);
+        }
         let result;
         if (action === "adicionar") {
           try {
@@ -330,21 +394,23 @@ export default {
     }
     if (path === "/api/recolhimentos") {
       if (body) {
-        const { id, dia, litros, km, detergente, motorista, cliente } = body;
-        const values = [litros, km, detergente, motorista, cliente];
+        const { id, dia } = body;
+        const previous =
+          (await query("SELECT * FROM recolhimentos WHERE id=?", id).first()) ||
+          {};
+        const values = recolhimentoValues(body, previous, true);
         if (
           !/^\d{4}-\d\d-\d\d$/.test(dia) ||
           !Number.isFinite(Date.parse(dia)) ||
           new Date(dia).toISOString().slice(0, 10) !== dia ||
-          values.every((v) => v === null) ||
-          values.some((v) => v !== null && (!Number.isFinite(v) || v < 0)) ||
-          [motorista, cliente].some(
-            (v) => v !== null && !Number.isSafeInteger(v),
-          )
+          !values
         )
           return reply({ error: "Confira os valores e a data" }, 400);
         await query(
-          "INSERT INTO recolhimentos VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET dia=excluded.dia,litros=excluded.litros,km=excluded.km,detergente=excluded.detergente,motorista=excluded.motorista,cliente=excluded.cliente",
+          `INSERT INTO recolhimentos(id,dia,litros,km,detergente,motorista,cliente,km_inicio,km_fim)
+           VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET dia=excluded.dia,litros=excluded.litros,
+           km=excluded.km,detergente=excluded.detergente,motorista=excluded.motorista,cliente=excluded.cliente,
+           km_inicio=excluded.km_inicio,km_fim=excluded.km_fim`,
           id,
           dia,
           ...values,
@@ -353,7 +419,7 @@ export default {
       }
       return reply(
         await list(
-          "SELECT *,count(*) OVER (PARTITION BY dia) repetidos FROM recolhimentos WHERE substr(dia,1,7)=? ORDER BY dia DESC",
+          "SELECT *,EXISTS(SELECT 1 FROM rotas WHERE rotas.id=recolhimentos.id) AS do_roteiro,count(*) OVER (PARTITION BY dia) repetidos FROM recolhimentos WHERE substr(dia,1,7)=? ORDER BY dia DESC",
           url.searchParams.get("mes"),
         ),
       );

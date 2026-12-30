@@ -1341,13 +1341,76 @@ async function driver() {
     }
   };
   if (!finished) {
+    let record = {};
+    try {
+      record = await api("dia?recolhimento");
+    } catch {
+      // Collecting stops is still possible when the summary is unavailable.
+    }
+    const summary = document.createElement("article");
+    const inputs = {
+      km_inicio: "Odômetro inicial (km)",
+      km_fim: "Odômetro final (km)",
+      litros: "Óleo recolhido (L)",
+      detergente: "Detergente entregue",
+      motorista: "Valor enviado ao motorista (R$)",
+      cliente: "Valor enviado aos clientes (R$)",
+    };
+    const money = (key) => key === "motorista" || key === "cliente";
+    summary.innerHTML =
+      '<form><h2>Dados do recolhimento</h2><p>Preencha o que souber. A administração pode completar depois.</p><div class="row">' +
+      Object.entries(inputs)
+        .map(
+          ([key, label]) =>
+            `<label>${label}<input type="number" inputmode="decimal" min="0" step="0.01" name="${key}" value="${record[key] == null ? "" : record[key] / (money(key) ? 100 : 1)}"></label>`,
+        )
+        .join("") +
+      '</div><button type="submit">Salvar dados</button><p role="status"></p></form>';
+    main.append(summary);
+    const summaryForm = summary.querySelector("form");
+    const feedback = summary.querySelector('[role="status"]');
+    const saveSummary = async () => {
+      const values = Object.fromEntries(
+        [...new FormData(summaryForm)]
+          .filter(([, value]) => value !== "")
+          .map(([key, value]) => [
+            key,
+            money(key) ? Math.round(Number(value) * 100) : Number(value),
+          ]),
+      );
+      await api("dia", { acao: "recolhimento", ...values });
+    };
+    summaryForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const button = summaryForm.querySelector("button");
+      button.disabled = true;
+      try {
+        await saveSummary();
+        feedback.textContent = "Dados salvos.";
+      } catch (error) {
+        feedback.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
     const controls = document.createElement("article");
     controls.innerHTML =
       '<div class="row"><button id="extra">Adicionar cliente</button><button id="finish" class="primary">Concluir roteiro</button></div><small id="share-status" role="status"></small>';
     main.append(controls);
     startLocationSharing();
     $("#finish").disabled = !!open.length;
-    $("#finish").onclick = (e) => act(e.currentTarget, { acao: "concluir" });
+    $("#finish").onclick = async (e) => {
+      const button = e.currentTarget;
+      if (!summaryForm.reportValidity()) return;
+      button.disabled = true;
+      try {
+        await saveSummary();
+        await act(button, { acao: "concluir" });
+      } catch (error) {
+        feedback.textContent = error.message;
+        button.disabled = false;
+      }
+    };
     $("#extra").onclick = () => {
       dialog.innerHTML =
         '<h2>Adicionar cliente</h2><label>Nome ou endereço<input type="search"></label><div class="results"></div><form method="dialog"><button>Fechar</button></form>';
@@ -1460,6 +1523,8 @@ async function records(month) {
   const fields = {
     litros: "Óleo (L)",
     km: "Distância (km)",
+    km_inicio: "Odômetro inicial",
+    km_fim: "Odômetro final",
     detergente: "Detergentes",
     motorista: "Motorista (R$)",
     cliente: "Cliente (R$)",
@@ -1479,6 +1544,7 @@ async function records(month) {
     keys.map((k) => "<td>" + fmt(k, r[k]) + "</td>").join("");
   const totals = {};
   for (const k of keys) {
+    if (k === "km_inicio" || k === "km_fim") continue;
     const numbers = rows.map((r) => r[k]).filter((v) => v !== null);
     totals[k] = numbers.length ? numbers.reduce((a, b) => a + b, 0) : null;
   }
@@ -1499,6 +1565,7 @@ async function records(month) {
         (r) =>
           "<tr><td>" +
           date(r.dia) +
+          (r.do_roteiro ? "<small>Roteiro</small>" : "") +
           (r.repetidos > 1 ? "<small>Data repetida</small>" : "") +
           "</td>" +
           cells(r) +

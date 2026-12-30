@@ -4,6 +4,7 @@ node_modules/
 .dev.vars*
 *.sql
 !migrations/005-financeiro.sql
+!migrations/006-recolhimento-roteiro.sql
 public/app.*
 *.txt
 
