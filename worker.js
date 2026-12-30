@@ -48,6 +48,29 @@ function recolhimentoValues(body, previous, admin = false) {
   }
   return values;
 }
+function parcelaVencimento(first, index, period) {
+  const date = new Date(first);
+  const days = { diaria: 1, semanal: 7, quinzenal: 15 };
+  const months = {
+    mensal: 1,
+    bimestral: 2,
+    trimestral: 3,
+    semestral: 6,
+    anual: 12,
+  };
+  if (Object.hasOwn(days, period)) {
+    date.setUTCDate(date.getUTCDate() + index * days[period]);
+  } else if (Object.hasOwn(months, period)) {
+    const day = date.getUTCDate();
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + index * months[period]);
+    const last = new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+    );
+    date.setUTCDate(Math.min(day, last.getUTCDate()));
+  } else return null;
+  return date.toISOString().split("T")[0];
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url),
@@ -397,6 +420,41 @@ export default {
         valor_centavos,
         entryId,
       ];
+      if (body.parcelamento != null) {
+        const { quantidade, periodicidade, movimento_no_vencimento } =
+          body.parcelamento;
+        if (
+          id ||
+          liquidacao != null ||
+          !Number.isInteger(quantidade) ||
+          quantidade < 2 ||
+          quantidade > 120 ||
+          typeof periodicidade !== "string"
+        )
+          return invalid();
+        const statements = [];
+        for (let index = 0; index < quantidade; index++) {
+          const due = parcelaVencimento(vencimento, index, periodicidade);
+          if (!due || !validDate(due)) return invalid();
+          statements.push(
+            query(
+              `INSERT INTO financeiro (tipo,descricao,pessoa,conta,documento,observacao,movimento,vencimento,liquidacao,valor_centavos,id,grupo_parcelas,numero_parcela,total_parcelas)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+              ...values.slice(0, 6),
+              movimento_no_vencimento === true ? due : movimento,
+              due,
+              null,
+              valor_centavos,
+              crypto.randomUUID(),
+              entryId,
+              index + 1,
+              quantidade,
+            ),
+          );
+        }
+        await db.batch(statements);
+        return reply({ grupo: entryId, parcelas: quantidade });
+      }
       if (id) {
         const result = await query(
           "UPDATE financeiro SET tipo=?,descricao=?,pessoa=?,conta=?,documento=?,observacao=?,movimento=?,vencimento=?,liquidacao=?,valor_centavos=? WHERE id=? AND excluido=0",

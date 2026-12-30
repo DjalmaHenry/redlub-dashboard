@@ -33,6 +33,7 @@ export async function showFinance({ main, api, esc, openReport }) {
     </div>
     <div class="fin-actions">
       <button type="button" data-action="new">Incluir nova despesa</button>
+      <button type="button" data-action="installments">Incluir parcelamento</button>
       <button type="button" data-action="edit">Alterar</button>
       <button type="button" data-action="exclude">Excluir</button>
       <button type="button" data-action="settle">Baixar</button>
@@ -155,7 +156,10 @@ export async function showFinance({ main, api, esc, openReport }) {
           item.documento,
           item.descricao,
           item.pessoa,
-          money(item.valor_centavos),
+          money(item.valor_centavos) +
+            (item.total_parcelas
+              ? ` · ${item.numero_parcela}/${item.total_parcelas}`
+              : ""),
           situation(item),
           item.observacao,
         ];
@@ -189,6 +193,7 @@ export async function showFinance({ main, api, esc, openReport }) {
     }
   }
   function editor(item, mode) {
+    const installments = mode === "installments";
     const editing = !!item;
     const expense = tipo === "despesa";
     const field = (label, name, v = "", type = "text", attrs = "") =>
@@ -214,9 +219,20 @@ export async function showFinance({ main, api, esc, openReport }) {
         ${field("Data movimento", "movimento", item?.movimento || today, "date", "required")}
         ${field(expense ? "Despesa referente a" : "Receita referente a", "descricao", item?.descricao, "text", "required list=fin-items")}
         ${field(expense ? "Fornecedor (Credor)" : "Cliente (Devedor)", "pessoa", item?.pessoa, "text", "list=fin-people")}
-        ${field("Valor (R$)", "valor", editing ? (item.valor_centavos / 100).toFixed(2).replace(".", ",") : "", "text", 'required inputmode="decimal"')}
+        ${field(installments ? "Valor da parcela (R$)" : "Valor (R$)", "valor", editing ? (item.valor_centavos / 100).toFixed(2).replace(".", ",") : "", "text", 'required inputmode="decimal"')}
+        ${
+          installments
+            ? `<label>Nº de parcelas<input name="quantidade" type="number" min="2" max="120" value="2" required></label>
+        <label>Periodicidade<select name="periodicidade">
+        <option value="mensal">Mensal</option><option value="diaria">Diária</option>
+        <option value="semanal">Semanal</option><option value="quinzenal">Quinzenal</option>
+        <option value="bimestral">Bimestral</option><option value="trimestral">Trimestral</option>
+        <option value="semestral">Semestral</option><option value="anual">Anual</option>
+        </select></label><label><input type="checkbox" name="movimento_no_vencimento"> Usar o vencimento como data de movimento</label>`
+            : ""
+        }
         <label>Situação<select name="situacao"><option value="liquidado">${expense ? "Pago" : "Recebido"}</option><option value="aberto">${expense ? "A pagar" : "A receber"}</option></select></label>
-        ${field("Vencimento", "vencimento", item?.vencimento || today, "date", "required")}
+        ${field(installments ? "Primeiro vencimento" : "Vencimento", "vencimento", item?.vencimento || today, "date", "required")}
         ${field(expense ? "Data pagamento" : "Data recebimento", "liquidacao", item?.liquidacao || today, "date")}
         ${field("Observações", "observacao", item?.observacao)}
       </div>`
@@ -245,7 +261,8 @@ export async function showFinance({ main, api, esc, openReport }) {
     const situationField = form.elements.situacao;
     if (situationField) {
       situationField.value =
-        editing && !item.liquidacao ? "aberto" : "liquidado";
+        installments || (editing && !item.liquidacao) ? "aberto" : "liquidado";
+      if (installments) situationField.closest("label").hidden = true;
       const syncDate = () => {
         const open = situationField.value === "aberto";
         form.elements.liquidacao.closest("label").hidden = open;
@@ -285,6 +302,13 @@ export async function showFinance({ main, api, esc, openReport }) {
             valor_centavos,
             liquidacao: situacao === "aberto" ? null : record.liquidacao,
           };
+          if (installments) {
+            body.parcelamento = {
+              quantidade: Number(fields.quantidade),
+              periodicidade: fields.periodicidade,
+              movimento_no_vencimento: fields.movimento_no_vencimento === "on",
+            };
+          }
         }
         submit.disabled = true;
         await api("financeiro", body);
@@ -329,6 +353,8 @@ export async function showFinance({ main, api, esc, openReport }) {
     if (command === "report") openReport();
     if (command === "reload") load();
     if (command === "new" && loaded) editor();
+    if (command === "installments" && loaded && tipo !== "dashboard")
+      editor(undefined, "installments");
     if (item && command === "edit") editor(item);
     if (item && command === "exclude") editor(item, "exclude");
     if (item && command === "settle" && !item.liquidacao)

@@ -8,6 +8,7 @@ node_modules/
 !migrations/007-recolhimento-parada.sql
 !migrations/008-doacao-hcp.sql
 !migrations/009-ajuste-hcp.sql
+!migrations/010-parcelamentos.sql
 public/app.*
 *.txt
 
