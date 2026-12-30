@@ -1348,12 +1348,13 @@ async function driver() {
       // Collecting stops is still possible when the summary is unavailable.
     }
     const summary = document.createElement("article");
+    summary.className = "driver-recolhimento";
     const inputs = {
       km_inicio: "Odômetro inicial (km)",
       km_fim: "Odômetro final (km)",
     };
     summary.innerHTML =
-      '<form><h2>Dados do recolhimento</h2><p>Preencha o que souber. A administração pode completar depois.</p><div class="row">' +
+      '<form><h2>Dados do recolhimento</h2><div class="row">' +
       Object.entries(inputs)
         .map(
           ([key, label]) =>

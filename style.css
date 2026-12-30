@@ -369,6 +369,19 @@ form {
   display: grid;
   gap: 15px;
 }
+.driver-recolhimento form {
+  gap: 8px;
+}
+.driver-recolhimento form h2,
+.driver-recolhimento form p {
+  margin: 0;
+}
+.driver-recolhimento form p:empty {
+  display: none;
+}
+.driver-recolhimento form button {
+  justify-self: start;
+}
 dialog form {
   grid-template-columns: 1fr 1fr;
 }
