@@ -1254,7 +1254,14 @@ function setTrackingMessage(value) {
   const message = $("#share-status");
   if (message) message.textContent = value;
 }
+const isPhone = () =>
+  /iPhone|iPod|Windows Phone|Android.*Mobile/i.test(navigator.userAgent);
 function startLocationSharing() {
+  if (!isPhone()) {
+    stopLocationSharing();
+    setTrackingMessage("Rastreamento disponível no celular do motorista.");
+    return;
+  }
   if (trackingAttempted) {
     setTrackingMessage(trackingMessage);
     return;
@@ -1420,7 +1427,7 @@ async function driver() {
         postpone.disabled = true;
         try {
           const position = await new Promise((resolve) =>
-            navigator.geolocation
+            isPhone() && navigator.geolocation
               ? navigator.geolocation.getCurrentPosition(
                   (p) =>
                     resolve({

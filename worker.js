@@ -30,10 +30,14 @@ export default {
     const query = (sql, ...args) => db.prepare(sql).bind(...args);
     const list = async (...args) => (await query(...args).all()).results;
     const token = req.headers.get("X-Rota");
+    const isPhone = /iPhone|iPod|Windows Phone|Android.*Mobile/i.test(
+      req.headers.get("User-Agent") || "",
+    );
     const body =
       req.method === "POST" ? await req.json().catch(() => null) : null;
     const today = new Date(Date.now() - 10800000).toISOString().slice(0, 10);
     if (path === "/api/dia/localizacao") {
+      if (!isPhone) return fail();
       if (
         !token ||
         req.method !== "POST" ||
@@ -137,6 +141,7 @@ export default {
           ).run();
         } else if (action === "coletar") {
           const valid =
+            isPhone &&
             Number.isFinite(body.lat) &&
             Number.isFinite(body.lng) &&
             Math.abs(body.lat) <= 90 &&
