@@ -208,7 +208,7 @@ export default {
           ).run();
         } else if (action === "coletar") {
           const amounts = ["litros", "detergente", "motorista", "cliente"].map(
-            (key) => body[key] ?? null,
+            (key) => body[key] ?? 0,
           );
           if (
             amounts.some(
