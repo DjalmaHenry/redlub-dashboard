@@ -516,6 +516,30 @@ export default {
         ),
       );
     }
+    if (path === "/api/rota/acompanhamento" && req.method === "POST") {
+      const keys = ["litros", "detergente", "valor_hcp", "valor_cliente"];
+      if (
+        !body ||
+        typeof body.rota !== "string" ||
+        !Number.isSafeInteger(body.cliente) ||
+        keys.some(
+          (key, index) =>
+            !Number.isFinite(body[key]) ||
+            body[key] < 0 ||
+            (index >= 2 && !Number.isSafeInteger(body[key])),
+        )
+      )
+        return reply({ error: "Confira os dados da coleta." }, 400);
+      const result = await query(
+        "UPDATE paradas SET litros=?,detergente=?,valor_hcp=?,valor_cliente=? WHERE rota=? AND cliente=? AND feito IS NOT NULL",
+        ...keys.map((key) => body[key]),
+        body.rota,
+        body.cliente,
+      ).run();
+      return result.meta.changes
+        ? reply(true)
+        : reply({ error: "Coleta não encontrada." }, 404);
+    }
     if (path === "/api/rota/acompanhamento" && req.method === "GET") {
       const id = url.searchParams.get("id");
       const route = await query(
@@ -526,7 +550,7 @@ export default {
       const [paradas, posicao, base] = await Promise.all([
         list(
           `SELECT p.cliente,p.ordem,p.feito,p.adiado,p.lat,p.lng,c.nome,c.endereco,
-          c.lat AS cliente_lat,c.lng AS cliente_lng
+          c.lat AS cliente_lat,c.lng AS cliente_lng,p.litros,p.detergente,p.valor_hcp,p.valor_cliente
           FROM paradas p JOIN clientes c ON c.id=p.cliente WHERE p.rota=? ORDER BY p.ordem`,
           id,
         ),

@@ -1096,6 +1096,11 @@ function followRoute(id) {
                   encodeURIComponent(xy(stop).join(",")) +
                   '">Abrir local da coleta</a>'
                 : "") +
+              (stop.feito
+                ? '<button type="button" data-edit-coleta="' +
+                  stop.cliente +
+                  '">Editar coleta</button>'
+                : "") +
               "</li>"
             );
           })
@@ -1111,9 +1116,61 @@ function followRoute(id) {
     $(".live-filters [aria-pressed=true]").focus();
   };
   $("#live-stops").onclick = (e) => {
+    const edit = e.target.closest("[data-edit-coleta]");
+    if (edit) {
+      const stop = records.done.find(
+        (row) => row.cliente === Number(edit.dataset.editColeta),
+      );
+      if (stop) editCollection(stop);
+      return;
+    }
     const button = e.target.closest("[data-point]");
     if (button) focusPin(Number(button.dataset.point));
   };
+  function editCollection(stop) {
+    const fields = [
+      ["litros", "Óleo recolhido (L)"],
+      ["detergente", "Detergente entregue"],
+      ["valor_hcp", "Doação ao HCP (R$)"],
+      ["valor_cliente", "Valor enviado ao cliente (R$)"],
+    ];
+    dialog.innerHTML = `<form><h2>Editar coleta</h2><p>${esc(stop.nome)}</p>${fields
+      .map(
+        ([key, label], index) =>
+          `<label>${label}<input name="${key}" type="number" inputmode="decimal" min="0" step="0.01" value="${stop[key] == null ? "" : stop[key] / (index >= 2 ? 100 : 1)}"></label>`,
+      )
+      .join(
+        "",
+      )}<p role="status"></p><div class="row"><button type="button">Cancelar</button><button type="submit" class="primary">Salvar</button></div></form>`;
+    const form = dialog.querySelector("form");
+    form.querySelector('[type="button"]').onclick = () => dialog.close();
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const save = form.querySelector('[type="submit"]');
+      save.disabled = true;
+      try {
+        const data = new FormData(form);
+        const amounts = Object.fromEntries(
+          fields.map(([key], index) => {
+            const amount = Number(data.get(key));
+            return [key, index >= 2 ? Math.round(amount * 100) : amount];
+          }),
+        );
+        await api("rota/acompanhamento", {
+          rota: id,
+          cliente: stop.cliente,
+          ...amounts,
+        });
+        if (dialog.contains(form)) dialog.close();
+        await refresh();
+      } catch (error) {
+        form.querySelector('[role="status"]').textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
+  }
   $("#live-fit").onclick = () => {
     if (coords.length)
       map.fitBounds(coords, { padding: [28, 28], maxZoom: 13 });
