@@ -1091,6 +1091,7 @@ function followRoute(id) {
                   content +
                   "</button>"
                 : '<div class="live-stop">' + content + "</div>") +
+              (gps || stop.feito ? '<div class="live-stop-actions">' : "") +
               (gps
                 ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' +
                   encodeURIComponent(xy(stop).join(",")) +
@@ -1101,6 +1102,7 @@ function followRoute(id) {
                   stop.cliente +
                   '">Editar coleta</button>'
                 : "") +
+              (gps || stop.feito ? "</div>" : "") +
               "</li>"
             );
           })
