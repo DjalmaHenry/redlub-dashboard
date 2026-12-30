@@ -1,0 +1,1 @@
+ALTER TABLE paradas ADD COLUMN valor_hcp INTEGER;

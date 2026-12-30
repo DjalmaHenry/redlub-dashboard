@@ -208,8 +208,9 @@ export default {
           ).run();
         } else if (action === "coletar") {
           const amounts = ["litros", "detergente", "motorista", "cliente"].map(
-            (key) => body[key] ?? 0,
+            (key) => body[key] ?? (key === "motorista" ? null : 0),
           );
+          amounts.push(body.hcp ?? (body.motorista == null ? 0 : null));
           if (
             amounts.some(
               (value, index) =>
@@ -227,7 +228,7 @@ export default {
             Math.abs(body.lat) <= 90 &&
             Math.abs(body.lng) <= 180;
           result = await query(
-            "UPDATE paradas SET feito=strftime('%Y-%m-%d %H:%M:%f','now'),lat=?,lng=?,litros=?,detergente=?,valor_motorista=?,valor_cliente=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
+            "UPDATE paradas SET feito=strftime('%Y-%m-%d %H:%M:%f','now'),lat=?,lng=?,litros=?,detergente=?,valor_motorista=?,valor_cliente=?,valor_hcp=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
               open,
             valid ? body.lat : null,
             valid ? body.lng : null,
@@ -438,13 +439,13 @@ export default {
         await list(
           `WITH totais AS (
              SELECT p.rota, sum(p.litros) AS litros, sum(p.detergente) AS detergente,
-               sum(p.valor_motorista) AS motorista, sum(p.valor_cliente) AS cliente
+               sum(p.valor_motorista) AS motorista, sum(p.valor_cliente) AS cliente, sum(p.valor_hcp) AS hcp
              FROM paradas p JOIN rotas r ON r.id=p.rota
              WHERE p.feito IS NOT NULL AND substr(r.dia,1,7)=? GROUP BY p.rota
            )
            SELECT c.*, r.id IS NOT NULL AS do_roteiro, count(*) OVER (PARTITION BY c.dia) repetidos,
              t.litros AS soma_litros, t.detergente AS soma_detergente,
-             t.motorista AS soma_motorista, t.cliente AS soma_cliente
+             t.motorista AS soma_motorista, t.cliente AS soma_cliente, t.hcp AS soma_hcp
            FROM recolhimentos c LEFT JOIN rotas r ON r.id=c.id LEFT JOIN totais t ON t.rota=c.id
            WHERE substr(c.dia,1,7)=? ORDER BY c.dia DESC`,
           url.searchParams.get("mes"),

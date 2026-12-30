@@ -1481,7 +1481,7 @@ async function driver() {
         const fields = {
           litros: "Óleo recolhido (L)",
           detergente: "Detergente entregue",
-          motorista: "Valor enviado ao motorista (R$)",
+          hcp: "Valor de doação ao HCP (R$)",
           cliente: "Valor enviado ao cliente (R$)",
         };
         dialog.innerHTML = `<form><h2>Registrar coleta</h2><p>${esc(c.nome)}</p>${Object.entries(
@@ -1506,7 +1506,7 @@ async function driver() {
               .filter(([, value]) => value !== "")
               .map(([key, value]) => [
                 key,
-                ["motorista", "cliente"].includes(key)
+                ["hcp", "cliente"].includes(key)
                   ? Math.round(Number(value) * 100)
                   : Number(value),
               ]),
@@ -1563,10 +1563,11 @@ async function records(month) {
     km_fim: "Odômetro final",
     detergente: "Detergentes",
     motorista: "Motorista (R$)",
+    hcp: "Doação ao HCP (R$)",
     cliente: "Cliente (R$)",
   };
   const keys = Object.keys(fields);
-  const money = (k) => ["motorista", "cliente"].includes(k);
+  const money = (k) => ["motorista", "cliente", "hcp"].includes(k);
   const fmt = (k, v) =>
     v == null
       ? "—"
@@ -1627,6 +1628,7 @@ async function records(month) {
       row.dia +
       '" required></label>' +
       keys
+        .filter((k) => k !== "hcp" || row.soma_hcp != null)
         .map(
           (k) =>
             "<label>" +
