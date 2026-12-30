@@ -1351,18 +1351,13 @@ async function driver() {
     const inputs = {
       km_inicio: "Odômetro inicial (km)",
       km_fim: "Odômetro final (km)",
-      litros: "Óleo recolhido (L)",
-      detergente: "Detergente entregue",
-      motorista: "Valor enviado ao motorista (R$)",
-      cliente: "Valor enviado aos clientes (R$)",
     };
-    const money = (key) => key === "motorista" || key === "cliente";
     summary.innerHTML =
       '<form><h2>Dados do recolhimento</h2><p>Preencha o que souber. A administração pode completar depois.</p><div class="row">' +
       Object.entries(inputs)
         .map(
           ([key, label]) =>
-            `<label>${label}<input type="number" inputmode="decimal" min="0" step="0.01" name="${key}" value="${record[key] == null ? "" : record[key] / (money(key) ? 100 : 1)}"></label>`,
+            `<label>${label}<input type="number" inputmode="decimal" min="0" step="0.01" name="${key}" value="${record[key] ?? ""}"></label>`,
         )
         .join("") +
       '</div><button type="submit">Salvar dados</button><p role="status"></p></form>';
@@ -1373,10 +1368,7 @@ async function driver() {
       const values = Object.fromEntries(
         [...new FormData(summaryForm)]
           .filter(([, value]) => value !== "")
-          .map(([key, value]) => [
-            key,
-            money(key) ? Math.round(Number(value) * 100) : Number(value),
-          ]),
+          .map(([key, value]) => [key, Number(value)]),
       );
       await api("dia", { acao: "recolhimento", ...values });
     };
@@ -1485,33 +1477,77 @@ async function driver() {
       );
       const [collect, postpone] = a.querySelectorAll(".row button");
       postpone.onclick = () => act(postpone, { acao: "adiar", id: c.id });
-      collect.onclick = async () => {
-        collect.disabled = true;
-        postpone.disabled = true;
-        try {
-          const position = await new Promise((resolve) =>
-            isPhone() && navigator.geolocation
-              ? navigator.geolocation.getCurrentPosition(
-                  (p) =>
-                    resolve({
-                      lat: p.coords.latitude,
-                      lng: p.coords.longitude,
-                    }),
-                  () => resolve({}),
-                  { timeout: 7000, enableHighAccuracy: true },
-                )
-              : resolve({}),
-          );
-          if (
-            position.lat == null &&
-            !confirm("Localização indisponível. Registrar somente data e hora?")
+      collect.onclick = () => {
+        const fields = {
+          litros: "Óleo recolhido (L)",
+          detergente: "Detergente entregue",
+          motorista: "Valor enviado ao motorista (R$)",
+          cliente: "Valor enviado ao cliente (R$)",
+        };
+        dialog.innerHTML = `<form><h2>Registrar coleta</h2><p>${esc(c.nome)}</p>${Object.entries(
+          fields,
+        )
+          .map(
+            ([key, label]) =>
+              `<label>${label}<input name="${key}" type="number" min="0" step="0.01" inputmode="decimal"></label>`,
           )
-            return;
-          await act(collect, { id: c.id, acao: "coletar", ...position });
-        } finally {
-          collect.disabled = false;
-          postpone.disabled = false;
-        }
+          .join(
+            "",
+          )}<p role="status"></p><div class="row"><button type="button">Cancelar</button><button type="submit" class="primary">Salvar coleta</button></div></form>`;
+        const form = dialog.querySelector("form");
+        const cancel = form.querySelector('[type="button"]');
+        const save = form.querySelector('[type="submit"]');
+        cancel.onclick = () => dialog.close();
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          save.disabled = cancel.disabled = true;
+          const amounts = Object.fromEntries(
+            [...new FormData(form)]
+              .filter(([, value]) => value !== "")
+              .map(([key, value]) => [
+                key,
+                ["motorista", "cliente"].includes(key)
+                  ? Math.round(Number(value) * 100)
+                  : Number(value),
+              ]),
+          );
+          try {
+            const position = await new Promise((resolve) =>
+              isPhone() && navigator.geolocation
+                ? navigator.geolocation.getCurrentPosition(
+                    (p) =>
+                      resolve({
+                        lat: p.coords.latitude,
+                        lng: p.coords.longitude,
+                      }),
+                    () => resolve({}),
+                    { timeout: 7000, enableHighAccuracy: true },
+                  )
+                : resolve({}),
+            );
+            if (
+              position.lat == null &&
+              !confirm(
+                "Localização indisponível. Registrar somente data e hora?",
+              )
+            )
+              return;
+            if (!dialog.open) return;
+            await api("dia", {
+              id: c.id,
+              acao: "coletar",
+              ...amounts,
+              ...position,
+            });
+            dialog.close();
+            await driver();
+          } catch (error) {
+            form.querySelector('[role="status"]').textContent = error.message;
+          } finally {
+            save.disabled = cancel.disabled = false;
+          }
+        };
+        dialog.showModal();
       };
     }
     main.append(a);
@@ -1540,12 +1576,13 @@ async function records(month) {
             currency: "BRL",
           })
         : v.toLocaleString("pt-BR");
+  const value = (r, k) => r["soma_" + k] ?? r[k];
   const cells = (r) =>
-    keys.map((k) => "<td>" + fmt(k, r[k]) + "</td>").join("");
+    keys.map((k) => "<td>" + fmt(k, value(r, k)) + "</td>").join("");
   const totals = {};
   for (const k of keys) {
     if (k === "km_inicio" || k === "km_fim") continue;
-    const numbers = rows.map((r) => r[k]).filter((v) => v !== null);
+    const numbers = rows.map((r) => value(r, k)).filter((v) => v != null);
     totals[k] = numbers.length ? numbers.reduce((a, b) => a + b, 0) : null;
   }
   main.innerHTML =
@@ -1597,8 +1634,14 @@ async function records(month) {
             '<input name="' +
             k +
             '" type="number" min="0" step="0.01" value="' +
-            (row[k] == null ? "" : row[k] / (money(k) ? 100 : 1)) +
-            '"></label>',
+            (value(row, k) == null
+              ? ""
+              : value(row, k) / (money(k) ? 100 : 1)) +
+            '"' +
+            (row["soma_" + k] == null
+              ? ""
+              : ' disabled title="Soma das coletas do roteiro"') +
+            "></label>",
         )
         .join("") +
       '<div class="row"><button type="button">Cancelar</button><button class="primary">Salvar</button></div></form>';
@@ -1608,12 +1651,13 @@ async function records(month) {
       e.preventDefault();
       const values = Object.fromEntries(new FormData(e.target));
       for (const k of keys)
-        values[k] =
-          values[k] === ""
-            ? null
-            : money(k)
-              ? Math.round(Number(values[k]) * 100)
-              : Number(values[k]);
+        if (Object.hasOwn(values, k))
+          values[k] =
+            values[k] === ""
+              ? null
+              : money(k)
+                ? Math.round(Number(values[k]) * 100)
+                : Number(values[k]);
       await api("recolhimentos", { id: row.id, ...values });
       dialog.close();
       await records(values.dia.slice(0, 7));

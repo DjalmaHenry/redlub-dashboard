@@ -153,7 +153,10 @@ export default {
               "SELECT * FROM recolhimentos WHERE id=?",
               token,
             ).first()) || {};
-          const values = recolhimentoValues(body, previous);
+          const values = recolhimentoValues(
+            { km_inicio: body.km_inicio, km_fim: body.km_fim },
+            previous,
+          );
           if (!values)
             return reply(
               {
@@ -204,6 +207,19 @@ export default {
             token,
           ).run();
         } else if (action === "coletar") {
+          const amounts = ["litros", "detergente", "motorista", "cliente"].map(
+            (key) => body[key] ?? null,
+          );
+          if (
+            amounts.some(
+              (value, index) =>
+                value !== null &&
+                (!Number.isFinite(value) ||
+                  value < 0 ||
+                  (index >= 2 && !Number.isSafeInteger(value))),
+            )
+          )
+            return reply({ error: "Confira os valores da coleta." }, 400);
           const valid =
             isPhone &&
             Number.isFinite(body.lat) &&
@@ -211,10 +227,11 @@ export default {
             Math.abs(body.lat) <= 90 &&
             Math.abs(body.lng) <= 180;
           result = await query(
-            "UPDATE paradas SET feito=strftime('%Y-%m-%d %H:%M:%f','now'),lat=?,lng=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
+            "UPDATE paradas SET feito=strftime('%Y-%m-%d %H:%M:%f','now'),lat=?,lng=?,litros=?,detergente=?,valor_motorista=?,valor_cliente=? WHERE rota=? AND cliente=? AND feito IS NULL AND adiado IS NULL AND " +
               open,
             valid ? body.lat : null,
             valid ? body.lng : null,
+            ...amounts,
             token,
             body.id,
             token,
@@ -228,7 +245,7 @@ export default {
       }
       return reply(
         await list(
-          "SELECT c.id,nome,endereco,contato,pix,valor_pix,horario,ordem,feito,adiado,dia,concluido FROM paradas p JOIN clientes c ON cliente=c.id JOIN rotas r ON r.id=p.rota WHERE rota=? ORDER BY ordem",
+          "SELECT c.id,nome,endereco,contato,pix,valor_pix,horario,ordem,feito,adiado,dia,concluido,p.litros,p.detergente,p.valor_motorista,p.valor_cliente FROM paradas p JOIN clientes c ON cliente=c.id JOIN rotas r ON r.id=p.rota WHERE rota=? ORDER BY ordem",
           token,
         ),
       );
@@ -419,7 +436,18 @@ export default {
       }
       return reply(
         await list(
-          "SELECT *,EXISTS(SELECT 1 FROM rotas WHERE rotas.id=recolhimentos.id) AS do_roteiro,count(*) OVER (PARTITION BY dia) repetidos FROM recolhimentos WHERE substr(dia,1,7)=? ORDER BY dia DESC",
+          `WITH totais AS (
+             SELECT p.rota, sum(p.litros) AS litros, sum(p.detergente) AS detergente,
+               sum(p.valor_motorista) AS motorista, sum(p.valor_cliente) AS cliente
+             FROM paradas p JOIN rotas r ON r.id=p.rota
+             WHERE p.feito IS NOT NULL AND substr(r.dia,1,7)=? GROUP BY p.rota
+           )
+           SELECT c.*, r.id IS NOT NULL AS do_roteiro, count(*) OVER (PARTITION BY c.dia) repetidos,
+             t.litros AS soma_litros, t.detergente AS soma_detergente,
+             t.motorista AS soma_motorista, t.cliente AS soma_cliente
+           FROM recolhimentos c LEFT JOIN rotas r ON r.id=c.id LEFT JOIN totais t ON t.rota=c.id
+           WHERE substr(c.dia,1,7)=? ORDER BY c.dia DESC`,
+          url.searchParams.get("mes"),
           url.searchParams.get("mes"),
         ),
       );

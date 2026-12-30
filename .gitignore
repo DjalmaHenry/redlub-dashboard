@@ -5,6 +5,7 @@ node_modules/
 *.sql
 !migrations/005-financeiro.sql
 !migrations/006-recolhimento-roteiro.sql
+!migrations/007-recolhimento-parada.sql
 public/app.*
 *.txt
 
