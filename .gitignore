@@ -7,6 +7,7 @@ node_modules/
 !migrations/006-recolhimento-roteiro.sql
 !migrations/007-recolhimento-parada.sql
 !migrations/008-doacao-hcp.sql
+!migrations/009-ajuste-hcp.sql
 public/app.*
 *.txt
 

@@ -417,21 +417,26 @@ export default {
           (await query("SELECT * FROM recolhimentos WHERE id=?", id).first()) ||
           {};
         const values = recolhimentoValues(body, previous, true);
+        const hcp = Object.hasOwn(body, "hcp")
+          ? body.hcp
+          : (previous.hcp ?? null);
         if (
           !/^\d{4}-\d\d-\d\d$/.test(dia) ||
           !Number.isFinite(Date.parse(dia)) ||
           new Date(dia).toISOString().slice(0, 10) !== dia ||
-          !values
+          !values ||
+          (hcp !== null && (!Number.isSafeInteger(hcp) || hcp < 0))
         )
           return reply({ error: "Confira os valores e a data" }, 400);
         await query(
-          `INSERT INTO recolhimentos(id,dia,litros,km,detergente,motorista,cliente,km_inicio,km_fim)
-           VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET dia=excluded.dia,litros=excluded.litros,
+          `INSERT INTO recolhimentos(id,dia,litros,km,detergente,motorista,cliente,km_inicio,km_fim,hcp)
+           VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET dia=excluded.dia,litros=excluded.litros,
            km=excluded.km,detergente=excluded.detergente,motorista=excluded.motorista,cliente=excluded.cliente,
-           km_inicio=excluded.km_inicio,km_fim=excluded.km_fim`,
+           km_inicio=excluded.km_inicio,km_fim=excluded.km_fim,hcp=excluded.hcp`,
           id,
           dia,
           ...values,
+          hcp,
         ).run();
         return reply(true);
       }

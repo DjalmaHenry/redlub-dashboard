@@ -1,0 +1,1 @@
+ALTER TABLE recolhimentos ADD COLUMN hcp INTEGER;

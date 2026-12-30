@@ -1578,7 +1578,8 @@ async function records(month) {
             currency: "BRL",
           })
         : v.toLocaleString("pt-BR");
-  const value = (r, k) => r["soma_" + k] ?? r[k];
+  const value = (r, k) =>
+    k === "hcp" ? (r.hcp ?? r.soma_hcp) : (r["soma_" + k] ?? r[k]);
   const cells = (r) =>
     keys.map((k) => "<td>" + fmt(k, value(r, k)) + "</td>").join("");
   const totals = {};
@@ -1629,9 +1630,10 @@ async function records(month) {
       row.dia +
       '" required></label>' +
       keys
-        .filter((k) => k !== "hcp" || row.soma_hcp != null)
-        .map(
-          (k) =>
+        .map((k) => {
+          if (k === "hcp")
+            return `<label>Doação ao HCP (R$)<input name="hcp" type="number" min="0" step="0.01" value="${row.hcp == null ? "" : row.hcp / 100}" placeholder="${row.soma_hcp == null ? "" : (row.soma_hcp / 100).toFixed(2)}"><small>${row.soma_hcp == null ? "" : "Deixe em branco para usar a soma do roteiro."}</small></label>`;
+          return (
             "<label>" +
             fields[k] +
             '<input name="' +
@@ -1644,8 +1646,9 @@ async function records(month) {
             (row["soma_" + k] == null
               ? ""
               : ' disabled title="Soma das coletas do roteiro"') +
-            "></label>",
-        )
+            "></label>"
+          );
+        })
         .join("") +
       '<div class="row"><button type="button">Cancelar</button><button class="primary">Salvar</button></div></form>';
     dialog.showModal();
