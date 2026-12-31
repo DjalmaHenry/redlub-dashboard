@@ -11,7 +11,7 @@ public class Tracker extends Service implements LocationListener {
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent intent,int flags,int id){
   Store.init(this);
-  if(Store.key().isEmpty()||!Store.prefs.getBoolean("tracking",false)){stopSelf();return START_NOT_STICKY;}
+  if(Store.key().isEmpty()||!Store.prefs.getBoolean("autoGps",false)||!BootReceiver.ready(this)){stopSelf();return START_NOT_STICKY;}
   NotificationManager nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel("gps","Rastreamento",NotificationManager.IMPORTANCE_LOW));
   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
@@ -28,7 +28,7 @@ public class Tracker extends Service implements LocationListener {
  public void onLocationChanged(Location p){
   Store.last=p;
   Store.executor.execute(()->{
-   if(!Store.prefs.getBoolean("tracking",false))return;
+   if(!Store.prefs.getBoolean("autoGps",false))return;
    try{Store.request(new JSONObject().put("acao","gps").put("instante",p.getTime()).put("lat",p.getLatitude()).put("lng",p.getLongitude()).put("precisao",p.getAccuracy()));}
    catch(SecurityException e){stopSelf();}
    catch(Exception ignored){/* Next fix will refresh the live position. */}

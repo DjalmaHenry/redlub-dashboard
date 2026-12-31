@@ -31,13 +31,16 @@ public class Main extends Activity {
  }
  void jump(int y){scroll.post(()->scroll.scrollTo(0,y));}
  void tracking(){
-  boolean active=Store.prefs.getBoolean("tracking",false);
+  boolean active=Store.prefs.getBoolean("autoGps",false);
   new AlertDialog.Builder(this).setTitle("Rastreamento por GPS")
-   .setMessage("A RedLub recebe sua localização em segundo plano, inclusive fora do roteiro, enquanto o rastreamento estiver ativo.")
-   .setNegativeButton("Voltar",null).setPositiveButton(active?"Pausar":"Ativar",(dialog,which)->{
-    if(active){Store.prefs.edit().putBoolean("tracking",false).apply();stopService(new Intent(this,Tracker.class));draw();}
-    else startGps();
+   .setMessage("A RedLub recebe a localização deste celular continuamente, inclusive fora do expediente, em segundo plano e após reiniciar. Para a retomada automática, em Permissões → Localização, escolha Permitir o tempo todo.")
+   .setNegativeButton("Voltar",null).setPositiveButton(active?"Permissões":"Ativar",(dialog,which)->{
+    if(active) permissions();
+    else {Store.prefs.edit().putBoolean("autoGps",true).apply();startGps();}
    }).show();
+ }
+ void permissions(){
+  startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));
  }
  ScrollView scroll;
  String route="";
@@ -76,7 +79,12 @@ public class Main extends Activity {
  public void onResume(){
   super.onResume();Store.repaint=()->runOnUiThread(this::draw);
   draw();Store.executor.execute(Store::sync);
-  if(Store.prefs.getBoolean("tracking",false)&&checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==PERMISSION_GRANTED)startGps();
+  if(!Store.key().isEmpty()&&Store.prefs.getBoolean("autoGps",false)&&BootReceiver.ready(this)){
+   startForegroundService(new Intent(this,Tracker.class));
+  }else if(!Store.key().isEmpty()&&!Store.prefs.getBoolean("gpsExplained",false)){
+   Store.prefs.edit().putBoolean("gpsExplained",true).apply();
+   tracking();
+  }
  }
  public void onPause(){Store.repaint=null;super.onPause();}
  public void onBackPressed(){if(route.isEmpty())super.onBackPressed();else{route="";draw();jump(homeY);}}
@@ -90,8 +98,9 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PERMISSION_GRANTED){
    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);return;
   }
-  Store.prefs.edit().putBoolean("tracking",true).apply();
+
   startForegroundService(new Intent(this,Tracker.class));draw();
+  if(!BootReceiver.backgroundAllowed(this))tracking();
  }
  public void onRequestPermissionsResult(int id,String[] p,int[] answers){
   super.onRequestPermissionsResult(id,p,answers);
@@ -119,6 +128,12 @@ public class Main extends Activity {
       if(!Store.prefs.edit().putString("key",session).commit())throw new java.io.IOException();
       Store.status="Conectando";
       Store.sync();
+      runOnUiThread(()->{
+       if(!isFinishing()&&!isDestroyed()){
+        Store.prefs.edit().putBoolean("gpsExplained",true).apply();
+        tracking();
+       }
+      });
      }catch(Exception error){
       runOnUiThread(()->{key.setEnabled(true);toast(error instanceof SecurityException?"Código inválido, usado ou expirado":"Confira a conexão e tente novamente");});
      }
@@ -131,7 +146,12 @@ public class Main extends Activity {
   LinearLayout top=row(header);
   TextView title=label(top,route.isEmpty()?"Roteiros":"Paradas",23);
   title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-  Button gps=button(top,Store.prefs.getBoolean("tracking",false)?"GPS ativo":"GPS pausado",this::tracking);
+  boolean ready=Store.prefs.getBoolean("autoGps",false)&&BootReceiver.ready(this);
+  boolean enabled=getSystemService(LocationManager.class).isProviderEnabled("gps");
+  Button gps=button(top,!enabled?"Ativar GPS":!ready?"Configurar GPS":BootReceiver.backgroundAllowed(this)?"GPS automático":"GPS limitado",()->{
+   if(!enabled)startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+   else tracking();
+  });
   gps.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));style(gps,false);
   label(header,Store.status+(queued.length()>0?"  ·  "+queued.length()+" na fila":""),13).setTextColor(0xff56565c);
   LinearLayout actions=row(footer);
@@ -298,4 +318,5 @@ public class Main extends Activity {
   });
  }
 }
+
 
