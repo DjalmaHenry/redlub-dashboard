@@ -76,12 +76,23 @@ public class Main extends Activity {
  void render()throws Exception{
   page.removeAllViews();label(page,"RedLub   /   Coletas",22);
   if(Store.key().isEmpty()||Store.status.startsWith("Chave")){
-   LinearLayout p=card();label(p,"Vincular celular",20);label(p,"Use a chave gerada em Rastreamento no painel.",15);
-   EditText key=new EditText(this);key.setHint("Chave do aparelho");p.addView(key);
+   LinearLayout p=card();label(p,"Vincular celular",20);label(p,"Digite o código de uso único gerado em Rastreamento.",15);
+   EditText key=new EditText(this);key.setHint("Código de 12 caracteres");p.addView(key);
    button(p,"Vincular",()->{
     String k=key.getText().toString().trim();
-    if(!k.matches("[a-f0-9-]{36}")){toast("Confira a chave");return;}
-    Store.prefs.edit().putString("key",k).apply();Store.status="Conectando";draw();Store.executor.execute(Store::sync);
+    if(!k.matches("[a-fA-F0-9]{12}")){toast("Confira o código");return;}
+    if(!key.isEnabled())return;
+    key.setEnabled(false);
+    Store.executor.execute(()->{
+     try{
+      String session=new JSONObject(Store.request(new JSONObject().put("codigo",k))).getString("chave");
+      if(!Store.prefs.edit().putString("key",session).commit())throw new java.io.IOException();
+      Store.status="Conectando";
+      Store.sync();
+     }catch(Exception error){
+      runOnUiThread(()->{key.setEnabled(true);toast(error instanceof SecurityException?"Código inválido, usado ou expirado":"Confira a conexão e tente novamente");});
+     }
+    });
    });return;
   }
   JSONArray queued=Store.queue();

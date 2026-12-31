@@ -89,6 +89,22 @@ export default {
     const body =
       req.method === "POST" ? await req.json().catch(() => null) : null;
     const today = new Date(Date.now() - 10800000).toISOString().slice(0, 10);
+    if (
+      path === "/api/mobile/vincular" &&
+      body &&
+      typeof body.codigo === "string"
+    ) {
+      const code = body.codigo.trim().toUpperCase();
+      if (!/^[A-F0-9]{12}$/.test(code)) return fail();
+      const chave = crypto.randomUUID();
+      const result = await query(
+        "UPDATE aparelho SET chave=?, instante=NULL WHERE id=1 AND chave=? AND instante>?",
+        chave,
+        "pendente:" + code,
+        Date.now(),
+      ).run();
+      return result.meta.changes === 1 ? reply({ chave }) : fail();
+    }
     if (path === "/api/mobile")
       return mobile({
         queryBatch: (items) => db.batch(items),
@@ -362,12 +378,13 @@ export default {
       return fail();
     if (path === "/api/aparelho") {
       if (body?.gerar) {
-        const chave = crypto.randomUUID();
+        const codigo = crypto.randomUUID().slice(-12).toUpperCase();
         await query(
-          "INSERT OR REPLACE INTO aparelho(id,chave) VALUES(1,?)",
-          chave,
+          "INSERT OR REPLACE INTO aparelho(id,chave,instante) VALUES(1,?,?)",
+          "pendente:" + codigo,
+          Date.now() + 600000,
         ).run();
-        return reply({ chave });
+        return reply({ codigo });
       }
       if (body?.revogar) {
         await db.prepare("DELETE FROM aparelho").run();
@@ -375,7 +392,9 @@ export default {
       }
       return reply(
         await db
-          .prepare("SELECT lat,lng,instante,precisao FROM aparelho")
+          .prepare(
+            "SELECT lat,lng,CASE WHEN chave NOT LIKE 'pendente:%' THEN instante END AS instante,precisao,CASE WHEN chave LIKE 'pendente:%' THEN instante END AS validade FROM aparelho",
+          )
           .first(),
       );
     }

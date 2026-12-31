@@ -1734,17 +1734,17 @@ async function records(month) {
 start();
 async function deviceMap() {
   main.innerHTML =
-    '<h1>Rastreamento do motorista</h1><article><div class="row"><button id="pair">Gerar chave do celular</button><button id="revoke">Revogar acesso</button></div><p id="device-status" role="status"></p><div id="device-map" style="height:55vh"></div></article>';
+    '<h1>Rastreamento do motorista</h1><article><div class="row"><button id="pair">Gerar código de uso único</button><button id="revoke">Revogar acesso</button></div><p id="device-status" role="status"></p><div id="device-map" style="height:55vh"></div></article>';
   const status = $("#device-status");
   const instance = L.map("device-map").setView([-8.05, -34.9], 11);
   regionalMap(instance);
   let pin;
   $("#pair").onclick = async () => {
-    if (!confirm("Gerar uma chave e desativar a anterior?")) return;
-    const { chave } = await api("aparelho", { gerar: true });
+    if (!confirm("Gerar código e desconectar o celular anterior?")) return;
+    const { codigo } = await api("aparelho", { gerar: true });
     dialog.innerHTML =
-      '<h2>Vincular celular</h2><input readonly aria-label="Chave" value="' +
-      chave +
+      '<h2>Vincular celular</h2><p>Uso único · válido por 10 minutos</p><input readonly aria-label="Código" value="' +
+      codigo +
       '"><form method="dialog"><button>Fechar</button></form>';
     dialog.showModal();
     update();
@@ -1763,6 +1763,13 @@ async function deviceMap() {
     }
     try {
       const p = await api("aparelho");
+      if (p?.validade) {
+        pin?.remove();
+        pin = null;
+        status.textContent =
+          p.validade > Date.now() ? "Aguardando vinculação" : "Código expirado";
+        return;
+      }
       if (!p?.instante) {
         pin?.remove();
         pin = null;

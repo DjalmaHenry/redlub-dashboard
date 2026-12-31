@@ -35,10 +35,11 @@ final class Store {
   executor.execute(Store::sync);
  }
  static String request(JSONObject event)throws Exception{
-  HttpURLConnection conn=(HttpURLConnection)new URL("https://redlub-coletas.redlub-recife.workers.dev/api/mobile").openConnection();
+  boolean pairing=event!=null&&event.has("codigo");
+  HttpURLConnection conn=(HttpURLConnection)new URL("https://redlub-coletas.redlub-recife.workers.dev/api/mobile"+(pairing?"/vincular":"")).openConnection();
   try{
    conn.setConnectTimeout(12000);conn.setReadTimeout(20000);
-   conn.setRequestProperty("Authorization","Bearer "+key());
+   if(!pairing)conn.setRequestProperty("Authorization","Bearer "+key());
    if(event!=null){
     conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
     try(OutputStream out=conn.getOutputStream()){out.write(event.toString().getBytes("UTF-8"));}
