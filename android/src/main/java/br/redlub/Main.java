@@ -1,6 +1,7 @@
 package br.redlub;
 
 import android.app.*;
+import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import android.os.*;
 import android.content.*;
 import android.graphics.drawable.GradientDrawable;
@@ -48,7 +49,7 @@ public class Main extends Activity {
  public void onResume(){
   super.onResume();Store.repaint=()->runOnUiThread(this::draw);
   draw();Store.executor.execute(Store::sync);
-  if(Store.prefs.getBoolean("tracking",false)&&checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==0)startGps();
+  if(Store.prefs.getBoolean("tracking",false)&&checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==PERMISSION_GRANTED)startGps();
  }
  public void onPause(){Store.repaint=null;super.onPause();}
  public void onBackPressed(){if(route.isEmpty())super.onBackPressed();else{route="";draw();scroll.scrollTo(0,0);}}
@@ -56,10 +57,10 @@ public class Main extends Activity {
   if(!getSystemService(LocationManager.class).isProviderEnabled("gps")){
    startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));return;
   }
-  if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=0){
+  if(checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")!=PERMISSION_GRANTED){
    requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"},1);return;
   }
-  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PERMISSION_GRANTED){
    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},2);return;
   }
   Store.prefs.edit().putBoolean("tracking",true).apply();
@@ -67,7 +68,7 @@ public class Main extends Activity {
  }
  public void onRequestPermissionsResult(int id,String[] p,int[] answers){
   super.onRequestPermissionsResult(id,p,answers);
-  if(answers.length>0&&answers[answers.length-1]==0)startGps();else toast("Ative a localização precisa e as notificações nas permissões do app.");
+  if(answers.length>0&&answers[answers.length-1]==PERMISSION_GRANTED)startGps();else toast("Ative a localização precisa e as notificações nas permissões do app.");
  }
  void draw(){
   try{render();}catch(Exception e){toast("Confira a sincronização dos roteiros.");}
@@ -84,6 +85,7 @@ public class Main extends Activity {
    });return;
   }
   JSONArray queued=Store.queue();
+  String today=java.time.LocalDate.now(java.time.ZoneId.of("America/Recife")).toString();
   label(page,Store.status+"  ·  "+queued.length()+" na fila",14);
   JSONObject data=Store.json("data");
   JSONArray routes=data.optJSONArray("routes"),stops=data.optJSONArray("stops");
@@ -92,7 +94,7 @@ public class Main extends Activity {
    label(page,closed?"Fechados":"Abertos",24);
    if(routes!=null)for(int i=0;i<routes.length();i++){
     JSONObject r=routes.getJSONObject(i);String rid=r.getString("id");
-    boolean done=!r.isNull("concluido")||r.getString("expira").compareTo(data.getString("today"))<0;
+    boolean done=!r.isNull("concluido")||r.getString("expira").compareTo(today)<0;
     for(int j=0;j<queued.length();j++){JSONObject e=queued.getJSONObject(j);if(rid.equals(e.optString("rota"))&&"concluir".equals(e.optString("acao")))done=true;}
     if(done!=closed)continue;
     int total=0,count=0;
@@ -117,7 +119,7 @@ public class Main extends Activity {
   if(r==null){label(page,"Roteiro indisponível",18);return;}
   Map<Integer,JSONObject> list=new LinkedHashMap<>();
   for(int j=0;j<stops.length();j++){JSONObject s=stops.getJSONObject(j);if(route.equals(s.optString("rota")))list.put(s.getInt("cliente"),s);}
-  boolean locked=closed||!r.isNull("concluido")||r.getString("dia").compareTo(data.getString("today"))>0;
+  boolean locked=closed||!r.isNull("concluido")||r.getString("dia").compareTo(today)>0||r.getString("expira").compareTo(today)<0;
   for(int j=0;j<queued.length();j++){
    JSONObject e=queued.getJSONObject(j);if(!route.equals(e.optString("rota")))continue;
    String action=e.optString("acao");
@@ -131,7 +133,7 @@ public class Main extends Activity {
     s.put("feito",true).put("litros",e.get("litros")).put("detergente",e.get("detergente")).put("valor_hcp",e.get("hcp")).put("valor_cliente",e.get("valor"));
    }
   }
-  label(page,r.getString("dia"),20);
+  label(page,java.time.LocalDate.parse(r.getString("dia")).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")),20);
   JSONObject current=r;
   if(!locked){
    button(page,"Quilometragem",()->form(current,"km"));
@@ -143,6 +145,7 @@ public class Main extends Activity {
    LinearLayout p=card();label(p,(++number)+"   "+(done?"Coletado":later?"Adiado":"A coletar")+"   "+s.optString("horario",""),14);
    label(p,s.optString("nome"),20);label(p,s.optString("endereco","Endereço pendente"),15);
    label(p,s.optString("contato","")+"   Pix: "+s.optString("pix","—"),14).setTextIsSelectable(true);
+   if(!s.isNull("valor_pix"))label(p,String.format(new Locale("pt","BR"),"Pix previsto  R$ %.2f",s.optDouble("valor_pix")/100),15);
    if(done)label(p,String.format(Locale.getDefault(),"%.2f L  ·  %.2f detergentes\nHCP R$ %.2f  ·  Cliente R$ %.2f",s.optDouble("litros",0),s.optDouble("detergente",0),s.optDouble("valor_hcp",0)/100,s.optDouble("valor_cliente",0)/100),15);
    if(!later&&!done){
     pending=true;
@@ -205,3 +208,4 @@ public class Main extends Activity {
   });
  }
 }
+
