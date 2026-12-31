@@ -1,3 +1,4 @@
+import { mobile } from "./mobile.js";
 async function hash(password, salt) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -88,6 +89,17 @@ export default {
     const body =
       req.method === "POST" ? await req.json().catch(() => null) : null;
     const today = new Date(Date.now() - 10800000).toISOString().slice(0, 10);
+    if (path === "/api/mobile")
+      return mobile({
+        queryBatch: (items) => db.batch(items),
+        query,
+        list,
+        reply,
+        req,
+        body,
+        path,
+        today,
+      });
     if (path === "/api/dia/localizacao") {
       if (!isPhone) return fail();
       if (
@@ -348,6 +360,25 @@ export default {
       ).first())
     )
       return fail();
+    if (path === "/api/aparelho") {
+      if (body?.gerar) {
+        const chave = crypto.randomUUID();
+        await query(
+          "INSERT OR REPLACE INTO aparelho(id,chave) VALUES(1,?)",
+          chave,
+        ).run();
+        return reply({ chave });
+      }
+      if (body?.revogar) {
+        await db.prepare("DELETE FROM aparelho").run();
+        return reply(true);
+      }
+      return reply(
+        await db
+          .prepare("SELECT lat,lng,instante,precisao FROM aparelho")
+          .first(),
+      );
+    }
     if (path === "/api/sair" && body) {
       await query(
         "UPDATE acesso SET sessao=NULL WHERE sessao=?",

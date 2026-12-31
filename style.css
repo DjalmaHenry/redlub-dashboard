@@ -964,3 +964,12 @@ body:has(.live-route) {
     display: none;
   }
 }
+.device-car {
+  display: grid;
+  place-items: center;
+  background: #b91131;
+  color: white;
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow: 0 2px 8px #0004;
+}

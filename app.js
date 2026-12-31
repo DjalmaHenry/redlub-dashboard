@@ -92,6 +92,7 @@ async function start() {
     "Roteiros",
     "Recolhimentos",
     "Financeiro",
+    "Rastreamento",
     "Sair",
   ]
     .map(
@@ -106,7 +107,7 @@ async function start() {
   $("nav")
     .querySelectorAll("button")
     .forEach((b, i) =>
-      icon(b, [Truck, Route, ClipboardList, Wallet, LogOut][i]),
+      icon(b, [Truck, Route, ClipboardList, Wallet, Car, LogOut][i]),
     );
   $("nav").onclick = async (e) => {
     const target = e.target.closest("button");
@@ -123,6 +124,7 @@ async function start() {
   };
   if (view === "Recolhimentos") return records(day.slice(0, 7));
   if (view === "Roteiros") return historyView();
+  if (view === "Rastreamento") return deviceMap();
   if (view === "Financeiro")
     return showFinance({ main, api, esc, openReport: paidReport });
   const regions = [
@@ -1730,6 +1732,71 @@ async function records(month) {
   }
 }
 start();
+async function deviceMap() {
+  main.innerHTML =
+    '<h1>Rastreamento do motorista</h1><article><div class="row"><button id="pair">Gerar chave do celular</button><button id="revoke">Revogar acesso</button></div><p id="device-status" role="status"></p><div id="device-map" style="height:55vh"></div></article>';
+  const status = $("#device-status");
+  const instance = L.map("device-map").setView([-8.05, -34.9], 11);
+  regionalMap(instance);
+  let pin;
+  $("#pair").onclick = async () => {
+    if (!confirm("Gerar uma chave e desativar a anterior?")) return;
+    const { chave } = await api("aparelho", { gerar: true });
+    dialog.innerHTML =
+      '<h2>Vincular celular</h2><input readonly aria-label="Chave" value="' +
+      chave +
+      '"><form method="dialog"><button>Fechar</button></form>';
+    dialog.showModal();
+    update();
+  };
+  $("#revoke").onclick = async () => {
+    if (confirm("Revogar o acesso do celular?")) {
+      await api("aparelho", { revogar: true });
+      update();
+    }
+  };
+  async function update() {
+    if (!status.isConnected) {
+      clearInterval(timer);
+      instance.remove();
+      return;
+    }
+    try {
+      const p = await api("aparelho");
+      if (!p?.instante) {
+        pin?.remove();
+        pin = null;
+        status.textContent = p
+          ? "Aguardando GPS do celular"
+          : "Nenhum celular vinculado";
+        return;
+      }
+      status.textContent =
+        (Date.now() - p.instante < 120000 ? "Ativo" : "Última posição") +
+        " · " +
+        new Date(p.instante).toLocaleString("pt-BR", {
+          timeZone: "America/Recife",
+        }) +
+        " · precisão de " +
+        Math.round(p.precisao) +
+        " m";
+      if (!pin) {
+        instance.setView(xy(p), 15);
+        pin = L.marker(xy(p), {
+          icon: L.divIcon({
+            html: createElement(Car).outerHTML,
+            className: "device-car",
+            iconSize: [44, 44],
+          }),
+        }).addTo(instance);
+      } else pin.setLatLng(xy(p));
+    } catch {
+      status.textContent = "Falha ao atualizar o rastreamento.";
+    }
+  }
+  const timer = setInterval(update, 15000);
+  await update();
+}
 function paidReport() {
   const labels = [
     "Vencimento",
