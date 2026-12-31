@@ -17,8 +17,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle -p android assembleDebug lintDebug
+      - run: |
+          gradle -p android assembleDebug 2>&1 | tee build.log
+          result=${PIPESTATUS[0]}
+          if [ "$result" != 0 ]; then
+            tail -60 build.log | while read -r line; do echo "::error::$line"; done
+            exit "$result"
+          fi
+        shell: bash {0}
       - uses: actions/upload-artifact@v4
         with:
           name: RedLub-Motorista
           path: android/build/outputs/apk/debug/*.apk
+      - run: |
+          gradle -p android lintDebug || {
+            grep -i 'error:' android/build/reports/lint-results-debug.txt | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
