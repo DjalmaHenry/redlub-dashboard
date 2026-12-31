@@ -14,8 +14,31 @@ import org.json.*;
 import java.util.*;
 
 public class Main extends Activity {
- static final int GREEN=0xff006448, INK=0xff142822, LIGHT=0xffedf4f0;
- LinearLayout page;
+ static final int ACCENT=0xffE4002B, INK=0xff19191c, LIGHT=0xffF7F7F8;
+ LinearLayout page,header,footer;
+ int homeY,filter;
+ LinearLayout row(LinearLayout parent){
+  LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);parent.addView(line);return line;
+ }
+ void style(Button b,boolean primary){
+  GradientDrawable bg=new GradientDrawable();bg.setColor(primary?ACCENT:LIGHT);bg.setCornerRadius(dp(10));
+  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),bg,null));
+  b.setTextColor(primary?-1:INK);b.setTextSize(14);b.setPadding(dp(6),dp(6),dp(6),dp(6));b.setElevation(0);b.setStateListAnimator(null);
+ }
+ void tab(LinearLayout bar,String name,boolean selected,Runnable action){
+  Button b=button(bar,name,action);style(b,selected);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);b.setLayoutParams(lp);
+ }
+ void jump(int y){scroll.post(()->scroll.scrollTo(0,y));}
+ void tracking(){
+  boolean active=Store.prefs.getBoolean("tracking",false);
+  new AlertDialog.Builder(this).setTitle("Rastreamento por GPS")
+   .setMessage("A RedLub recebe sua localização em segundo plano, inclusive fora do roteiro, enquanto o rastreamento estiver ativo.")
+   .setNegativeButton("Voltar",null).setPositiveButton(active?"Pausar":"Ativar",(dialog,which)->{
+    if(active){Store.prefs.edit().putBoolean("tracking",false).apply();stopService(new Intent(this,Tracker.class));draw();}
+    else startGps();
+   }).show();
+ }
  ScrollView scroll;
  String route="";
  boolean closed;
@@ -26,7 +49,7 @@ public class Main extends Activity {
  }
  LinearLayout card(){
   LinearLayout panel=box();
-  GradientDrawable bg=new GradientDrawable();bg.setColor(-1);bg.setCornerRadius(dp(16));panel.setBackground(bg);
+  GradientDrawable bg=new GradientDrawable();bg.setColor(-1);bg.setCornerRadius(dp(12));bg.setStroke(1,0xffdedee1);panel.setBackground(bg);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);page.addView(panel,lp);return panel;
  }
  TextView label(LinearLayout panel,String value,int size){
@@ -36,15 +59,19 @@ public class Main extends Activity {
  }
  Button button(LinearLayout panel,String title,Runnable action){
   Button b=new Button(this);b.setAllCaps(false);b.setText(title);b.setTextColor(-1);b.setMinHeight(dp(48));
-  GradientDrawable bg=new GradientDrawable();bg.setColor(GREEN);bg.setCornerRadius(dp(12));b.setBackground(bg);
+  style(b,true);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);
   panel.addView(b,lp);b.setOnClickListener(v->action.run());return b;
  }
  void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
   super.onCreate(b);Store.init(this);
-  scroll=new ScrollView(this);scroll.setBackgroundColor(LIGHT);page=box();scroll.addView(page);setContentView(scroll);
-  if(Build.VERSION.SDK_INT>=35)scroll.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets s=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(s.left,s.top,s.right,s.bottom);return i;});
+  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(-1);
+  header=box();footer=box();root.addView(header);
+  scroll=new ScrollView(this);scroll.setBackgroundColor(LIGHT);page=box();scroll.addView(page);
+  root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(footer);
+  if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets s=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(s.left,s.top,s.right,s.bottom);return i;});
+  setContentView(root);
  }
  public void onResume(){
   super.onResume();Store.repaint=()->runOnUiThread(this::draw);
@@ -52,7 +79,7 @@ public class Main extends Activity {
   if(Store.prefs.getBoolean("tracking",false)&&checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==PERMISSION_GRANTED)startGps();
  }
  public void onPause(){Store.repaint=null;super.onPause();}
- public void onBackPressed(){if(route.isEmpty())super.onBackPressed();else{route="";draw();scroll.scrollTo(0,0);}}
+ public void onBackPressed(){if(route.isEmpty())super.onBackPressed();else{route="";draw();jump(homeY);}}
  void startGps(){
   if(!getSystemService(LocationManager.class).isProviderEnabled("gps")){
    startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));return;
@@ -71,10 +98,13 @@ public class Main extends Activity {
   if(answers.length>0&&answers[answers.length-1]==PERMISSION_GRANTED)startGps();else toast("Ative a localização precisa e as notificações nas permissões do app.");
  }
  void draw(){
-  try{render();}catch(Exception e){toast("Confira a sincronização dos roteiros.");}
+  int y=scroll.getScrollY();try{render();jump(y);}catch(Exception e){toast("Confira a sincronização dos roteiros.");}
  }
  void render()throws Exception{
-  page.removeAllViews();label(page,"RedLub   /   Coletas",22);
+  page.removeAllViews();header.removeAllViews();footer.removeAllViews();
+  footer.setVisibility(View.GONE);
+  boolean pairing=Store.key().isEmpty()||Store.status.startsWith("Chave");
+  if(pairing)label(header,"RedLub",26).setTextColor(ACCENT);
   if(Store.key().isEmpty()||Store.status.startsWith("Chave")){
    LinearLayout p=card();label(p,"Vincular celular",20);label(p,"Digite o código de uso único gerado em Rastreamento.",15);
    EditText key=new EditText(this);key.setHint("Código de 12 caracteres");p.addView(key);
@@ -97,33 +127,40 @@ public class Main extends Activity {
   }
   JSONArray queued=Store.queue();
   String today=java.time.LocalDate.now(java.time.ZoneId.of("America/Recife")).toString();
-  label(page,Store.status+"  ·  "+queued.length()+" na fila",14);
+  footer.setVisibility(View.VISIBLE);
+  LinearLayout top=row(header);
+  TextView title=label(top,route.isEmpty()?"Roteiros":"Paradas",23);
+  title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+  Button gps=button(top,Store.prefs.getBoolean("tracking",false)?"GPS ativo":"GPS pausado",this::tracking);
+  gps.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));style(gps,false);
+  label(header,Store.status+(queued.length()>0?"  ·  "+queued.length()+" na fila":""),13).setTextColor(0xff56565c);
+  LinearLayout actions=row(footer);
   JSONObject data=Store.json("data");
   JSONArray routes=data.optJSONArray("routes"),stops=data.optJSONArray("stops");
   if(route.isEmpty()){
-   button(page,closed?"Ver roteiros abertos":"Ver roteiros fechados",()->{closed=!closed;draw();});
-   label(page,closed?"Fechados":"Abertos",24);
+   LinearLayout tabs=row(header);
+   tab(tabs,"Abertos",!closed,()->{closed=false;draw();jump(0);});
+   tab(tabs,"Fechados",closed,()->{closed=true;draw();jump(0);});
+   tab(actions,"Sincronizar agora",false,()->{toast("Sincronizando…");Store.executor.execute(Store::sync);});
+   int shown=0;
    if(routes!=null)for(int i=0;i<routes.length();i++){
     JSONObject r=routes.getJSONObject(i);String rid=r.getString("id");
     boolean done=!r.isNull("concluido")||r.getString("expira").compareTo(today)<0;
     for(int j=0;j<queued.length();j++){JSONObject e=queued.getJSONObject(j);if(rid.equals(e.optString("rota"))&&"concluir".equals(e.optString("acao")))done=true;}
-    if(done!=closed)continue;
+    if(done!=closed)continue;shown++;
     int total=0,count=0;
     for(int j=0;j<stops.length();j++){JSONObject s=stops.getJSONObject(j);if(rid.equals(s.optString("rota"))){total++;if(!s.isNull("feito"))count++;}}
     LinearLayout p=card();String[] day=r.getString("dia").split("-");
     label(p,day[2]+"/"+day[1]+"/"+day[0],20);label(p,count+" coletadas de "+total+" paradas",15);
-    button(p,"Abrir roteiro",()->{route=rid;draw();scroll.scrollTo(0,0);});
+    ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));progress.setMax(Math.max(1,total));progress.setProgress(count);p.addView(progress);
+    Runnable open=()->{homeY=scroll.getScrollY();route=rid;filter=0;draw();jump(0);};
+    p.setOnClickListener(v->open.run());style(button(p,closed?"Ver detalhes":"Abrir roteiro  →",open),!closed);
    }
-   button(page,"Sincronizar",()->Store.executor.execute(Store::sync));
-   LinearLayout p=card();label(p,"Localização da empresa",18);
-   label(p,"Com GPS ativo, a RedLub recebe sua posição também em segundo plano, inclusive fora do roteiro.",15);
-   boolean active=Store.prefs.getBoolean("tracking",false);
-   button(p,active?"Pausar rastreamento":"Ativar rastreamento",()->{
-    if(active){Store.prefs.edit().putBoolean("tracking",false).apply();stopService(new Intent(this,Tracker.class));draw();}
-    else startGps();
-   });return;
+   if(shown==0)label(page,routes==null?"Aguardando a primeira sincronização":closed?"Nenhum roteiro fechado":"Nenhum roteiro aberto",17);
+   return;
   }
-  button(page,"‹  Roteiros",this::onBackPressed);
+  tab(actions,"← Voltar",false,this::onBackPressed);
   if(routes==null)return;
   JSONObject r=null;
   for(int i=0;i<routes.length();i++)if(routes.getJSONObject(i).getString("id").equals(route))r=routes.getJSONObject(i);
@@ -144,28 +181,48 @@ public class Main extends Activity {
     s.put("feito",true).put("litros",e.get("litros")).put("detergente",e.get("detergente")).put("valor_hcp",e.get("hcp")).put("valor_cliente",e.get("valor"));
    }
   }
-  label(page,java.time.LocalDate.parse(r.getString("dia")).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")),20);
+  int collected=0,remaining=0;
+  for(JSONObject item:list.values()){
+   if(!item.isNull("feito"))collected++;else if(item.isNull("adiado"))remaining++;
+  }
+  title.setText(java.time.LocalDate.parse(r.getString("dia")).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"))+"   ·   "+collected+"/"+list.size());
+  LinearLayout tabs=row(header);
+  tab(tabs,"Todas",filter==0,()->{filter=0;draw();jump(0);});
+  int left=remaining;
+  tab(tabs,"Faltam "+left,filter==1,()->{filter=1;draw();jump(0);});
+  tab(tabs,"Coletadas",filter==2,()->{filter=2;draw();jump(0);});
   JSONObject current=r;
   if(!locked){
-   button(page,"Quilometragem",()->form(current,"km"));
-   button(page,"Adicionar cliente",()->choose(data.optJSONArray("clients"),list));
+   tab(actions,"Odômetro",false,()->form(current,"km"));
+   if(remaining>0)tab(actions,"+ Cliente",true,()->choose(data.optJSONArray("clients"),list));
+   else {
+    tab(actions,"Concluir",true,()->confirm(current,"concluir","Concluir o roteiro?"));
+    style(button(page,"Adicionar cliente",()->choose(data.optJSONArray("clients"),list)),false);
+   }
   }
-  boolean pending=false;int number=0;
+  if(filter==1&&remaining==0)label(page,"Todas as paradas foram atendidas ou adiadas.",16);
+  if(filter==2&&collected==0)label(page,"Nenhuma coleta registrada.",16);
+  int number=0;
   for(JSONObject s:list.values()){
    boolean done=!s.isNull("feito"),later=!s.isNull("adiado");
-   LinearLayout p=card();label(p,(++number)+"   "+(done?"Coletado":later?"Adiado":"A coletar")+"   "+s.optString("horario",""),14);
+   number++;
+   if((filter==1&&(done||later))||(filter==2&&!done))continue;
+   LinearLayout p=card();label(p,number+"    "+(done?"✓  Coletado":later?"◷  Adiado":"A coletar")+"   "+s.optString("horario",""),14).setTextColor(done||later?0xff56565c:ACCENT);
    label(p,s.optString("nome"),20);label(p,s.optString("endereco","Endereço pendente"),15);
-   label(p,s.optString("contato","")+"   Pix: "+s.optString("pix","—"),14).setTextIsSelectable(true);
+   String contact=s.optString("contato","").trim();
+   String pix=s.optString("pix","").trim();
+   if(!contact.isEmpty())label(p,"Contato   "+contact,15).setTextIsSelectable(true);
+   if(!pix.isEmpty())label(p,"Pix   "+pix,15).setTextIsSelectable(true);
    if(!s.isNull("valor_pix"))label(p,String.format(new Locale("pt","BR"),"Pix previsto  R$ %.2f",s.optDouble("valor_pix")/100),15);
    if(done)label(p,String.format(Locale.getDefault(),"%.2f L  ·  %.2f detergentes\nHCP R$ %.2f  ·  Cliente R$ %.2f",s.optDouble("litros",0),s.optDouble("detergente",0),s.optDouble("valor_hcp",0)/100,s.optDouble("valor_cliente",0)/100),15);
    if(!later&&!done){
-    pending=true;
-    button(p,"Abrir no mapa",()->navigate(s));
-    if(!locked)button(p,"Adiar",()->confirm(s,"adiar","Adiar esta coleta?"));
+    LinearLayout line=row(p);
+    tab(line,"Traçar rota",false,()->navigate(s));
+    if(!locked)tab(line,"Adiar",false,()->confirm(s,"adiar","Adiar esta coleta?"));
    }
-   if(!locked&&!later)button(p,done?"Editar coleta":"Marcar como coletado",()->form(s,done?"editar":"coletar"));
+   if(!locked&&!later)style(button(p,done?"Editar coleta":"Marcar como coletado",()->form(s,done?"editar":"coletar")),!done);
   }
-  if(!locked&&!pending)button(page,"Concluir roteiro",()->confirm(current,"concluir","Concluir o roteiro?"));
+
  }
  void navigate(JSONObject s){
   String q=s.isNull("destinoLat")||s.isNull("destinoLng")?s.optString("endereco",""):s.optString("destinoLat")+","+s.optString("destinoLng");
@@ -176,11 +233,33 @@ public class Main extends Activity {
  void choose(JSONArray clients,Map<Integer,JSONObject> stops){
   List<JSONObject> options=new ArrayList<>();List<String> names=new ArrayList<>();
   for(int i=0;i<clients.length();i++){JSONObject item=clients.optJSONObject(i);if(!stops.containsKey(item.optInt("id"))){options.add(item);names.add(item.optString("nome"));}}
-  new AlertDialog.Builder(this).setTitle("Adicionar cliente").setItems(names.toArray(new String[0]),(d,i)->{
-   try{JSONObject c=options.get(i);c.put("cliente",c.getInt("id")).put("destinoLat",c.opt("lat")).put("destinoLng",c.opt("lng"));
+  LinearLayout panel=box();
+  EditText search=new EditText(this);search.setSingleLine();search.setHint("Buscar por nome ou endereço");panel.addView(search);
+  ListView results=new ListView(this);panel.addView(results,new LinearLayout.LayoutParams(-1,dp(300)));
+  ArrayList<JSONObject> visible=new ArrayList<>();
+  Runnable refresh=()->{
+   visible.clear();names.clear();
+   String term=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+   for(JSONObject item:options){
+    String text=item.optString("nome")+"\n"+item.optString("endereco","");
+    if(text.toLowerCase(Locale.ROOT).contains(term)){visible.add(item);names.add(text);}
+   }
+   results.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,names));
+  };
+  refresh.run();
+  search.addTextChangedListener(new android.text.TextWatcher(){
+   public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+   public void onTextChanged(CharSequence s,int a,int b,int c){}
+   public void afterTextChanged(android.text.Editable s){refresh.run();}
+  });
+  AlertDialog picker=new AlertDialog.Builder(this).setTitle("Adicionar cliente").setView(panel).setNegativeButton("Cancelar",null).show();
+  results.setOnItemClickListener((parent,view,i,id)->{
+   try{JSONObject c=visible.get(i);c.put("cliente",c.getInt("id")).put("destinoLat",c.opt("lat")).put("destinoLng",c.opt("lng"));
+    filter=0;
     save(new JSONObject().put("acao","adicionar").put("local",c).put("cliente",c.getInt("id")));
+    picker.dismiss();scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
    }catch(Exception e){toast("Erro ao adicionar");}
-  }).show();
+  });
  }
  void confirm(JSONObject item,String action,String title){
   new AlertDialog.Builder(this).setTitle(title).setNegativeButton("Voltar",null).setPositiveButton("Confirmar",(d,w)->{
@@ -188,7 +267,7 @@ public class Main extends Activity {
   }).show();
  }
  void save(JSONObject e)throws Exception{
-  Store.add(e.put("rota",route));draw();toast("Salvo no celular");
+  Store.add(e.put("rota",route));if("concluir".equals(e.optString("acao"))){route="";closed=true;draw();jump(0);toast("Roteiro concluído");return;}draw();toast("Salvo no celular");
  }
  void form(JSONObject s,String action){
   boolean km=action.equals("km");
