@@ -67,8 +67,9 @@ final class Store {
     for(int i=0;i<batch.length();i++)pending.remove(0);
     if(!prefs.edit().putString("data",result).putString("queue",pending.toString()).commit())throw new IOException();
    }
+   if(prefs.getBoolean("revoked",false))prefs.edit().putBoolean("revoked",false).apply();
    status="Sincronizado";
-  }catch(SecurityException e){status="Chave inválida ou revogada";}
+  }catch(SecurityException e){prefs.edit().putBoolean("revoked",true).apply();status="Chave inválida ou revogada";}
   catch(IllegalArgumentException e){status="Conflito na fila • confira com a administração";}
   catch(Exception e){status="Sem conexão • dados locais";}
   Runnable callback=repaint;if(callback!=null)callback.run();

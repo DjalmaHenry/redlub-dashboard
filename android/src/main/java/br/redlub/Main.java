@@ -69,6 +69,8 @@ public class Main extends Activity {
  void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
   super.onCreate(b);Store.init(this);
+  Reminder.schedule(this,false);
+  if(b==null)openReminder(getIntent());
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(-1);
   header=box();footer=box();root.addView(header);
   scroll=new ScrollView(this);scroll.setBackgroundColor(LIGHT);page=box();scroll.addView(page);
@@ -76,9 +78,27 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets s=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(s.left,s.top,s.right,s.bottom);return i;});
   setContentView(root);
  }
+ void openReminder(Intent intent){
+  if(!Reminder.OPEN.equals(intent.getAction()))return;
+  route=Reminder.pending(this);
+  closed=false;filter=route.isEmpty()?0:1;homeY=0;
+  intent.setAction(null);
+ }
+ @Override protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);
+  if(Reminder.OPEN.equals(intent.getAction())){
+   openReminder(intent);draw();jump(0);
+  }
+ }
  public void onResume(){
   super.onResume();Store.repaint=()->runOnUiThread(this::draw);
   draw();Store.executor.execute(Store::sync);
+  if(Build.VERSION.SDK_INT>=33 && !Store.prefs.getBoolean("reminderPermissionAsked",false)
+      && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PERMISSION_GRANTED){
+   Store.prefs.edit().putBoolean("reminderPermissionAsked",true).apply();
+   requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},3);
+   return;
+  }
   if(!Store.key().isEmpty()&&Store.prefs.getBoolean("autoGps",false)&&BootReceiver.ready(this)){
    startForegroundService(new Intent(this,Tracker.class));
   }else if(!Store.key().isEmpty()&&!Store.prefs.getBoolean("gpsExplained",false)){
@@ -104,6 +124,7 @@ public class Main extends Activity {
  }
  public void onRequestPermissionsResult(int id,String[] p,int[] answers){
   super.onRequestPermissionsResult(id,p,answers);
+  if(id==3)return;
   if(answers.length>0&&answers[answers.length-1]==PERMISSION_GRANTED)startGps();else toast("Ative a localização precisa e as notificações nas permissões do app.");
  }
  void draw(){
@@ -126,6 +147,7 @@ public class Main extends Activity {
      try{
       String session=new JSONObject(Store.request(new JSONObject().put("codigo",k))).getString("chave");
       if(!Store.prefs.edit().putString("key",session).commit())throw new java.io.IOException();
+      Store.prefs.edit().putBoolean("revoked",false).apply();
       Store.status="Conectando";
       Store.sync();
       runOnUiThread(()->{

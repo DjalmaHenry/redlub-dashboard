@@ -24,6 +24,7 @@ public final class BootReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context context, Intent intent) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+        Reminder.schedule(context,true);
         android.content.SharedPreferences prefs =
             context.getSharedPreferences("motorista", Context.MODE_PRIVATE);
         if (!prefs.getBoolean("autoGps", false) || prefs.getString("key", "").isEmpty()

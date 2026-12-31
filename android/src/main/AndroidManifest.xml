@@ -14,8 +14,10 @@
  <receiver android:name=".BootReceiver" android:exported="false">
   <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
  </receiver>
+ <receiver android:name=".Reminder" android:exported="false"/>
  <service android:name=".Tracker" android:foregroundServiceType="location" android:exported="false"/>
  </application>
 </manifest>
+
 
 
