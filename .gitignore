@@ -13,3 +13,7 @@ public/app.*
 *.txt
 
 privado-mcc/
+!migrations/011-aparelho.sql
+android/.gradle/
+android/build/
+android/local.properties
