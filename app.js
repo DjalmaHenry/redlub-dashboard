@@ -743,9 +743,10 @@ function edit(c) {
   };
 }
 function printListing(items) {
-  const doc = new jsPDF({ orientation: "landscape" });
+  const doc = new jsPDF({ format: "a4", orientation: "landscape", unit: "mm" });
   const margin = 12;
-  const pageBottom = 194;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const pageBottom = pageHeight - 16;
   const widths = [57, 80, 66, 35, 35];
   const labels = [
     "Cliente",
@@ -803,7 +804,7 @@ function printListing(items) {
     const lineCount = Math.max(...cells.map((lines) => lines.length));
     const rowHeight = lineCount * 4 + 4;
     if (y + rowHeight > pageBottom) {
-      doc.addPage();
+      doc.addPage("a4", "landscape");
       header();
     }
     for (let offset = 0; offset < lineCount;) {
@@ -824,7 +825,7 @@ function printListing(items) {
       doc.line(margin, y, margin + totalWidth, y);
       offset += size;
       if (offset < lineCount) {
-        doc.addPage();
+        doc.addPage("a4", "landscape");
         header();
       }
     }
@@ -832,7 +833,7 @@ function printListing(items) {
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     doc.setPage(page);
-    doc.text(page + " / " + pages, margin + totalWidth, 202, {
+    doc.text(page + " / " + pages, margin + totalWidth, pageHeight - 8, {
       align: "right",
     });
   }
