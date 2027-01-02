@@ -76,6 +76,8 @@ async function start() {
     return login();
   }
   if (trackingRoute) return followRoute(trackingRoute);
+  if (view === "Coletas")
+    data.clientes = data.clientes.filter((c) => !c.excluido_em);
   try {
     const draft = JSON.parse(localStorage.getItem("redlub-roteiro") || "null");
     if (Array.isArray(draft?.ids)) {
@@ -653,6 +655,33 @@ function edit(c) {
     '">Google Maps</a><button type="button" id="pick">Fixar no mapa</button><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
   dialog.showModal();
   const form = dialog.querySelector("form");
+  if (c.id) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "delete-client";
+    remove.textContent = "Excluir cliente";
+    form.append(remove);
+    remove.onclick = async () => {
+      if (
+        !confirm(
+          "Excluir " +
+            c.nome +
+            " da lista de clientes? O histórico de coletas será preservado.",
+        )
+      )
+        return;
+      remove.disabled = true;
+      try {
+        await api("cliente", { id: c.id, excluir: true });
+        map.picked = null;
+        dialog.close();
+        await start();
+      } catch (error) {
+        remove.disabled = false;
+        alert(error.message);
+      }
+    };
+  }
   let lookedUpCep, neighborhood;
   form.elements.cep.oninput = async () => {
     const input = form.elements.cep;

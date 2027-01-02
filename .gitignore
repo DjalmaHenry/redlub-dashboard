@@ -14,6 +14,7 @@ public/app.*
 
 privado-mcc/
 !migrations/011-aparelho.sql
+!migrations/012-excluir-cliente.sql
 android/.gradle/
 android/build/
 android/local.properties

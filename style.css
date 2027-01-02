@@ -385,6 +385,17 @@ form {
 dialog form {
   grid-template-columns: 1fr 1fr;
 }
+dialog button.delete-client {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 6px;
+  background: #ba1530;
+  border-color: #ba1530;
+  color: white;
+}
+dialog button.delete-client:hover {
+  background: #971027;
+}
 dialog h2,
 dialog .row,
 dialog label:first-child,

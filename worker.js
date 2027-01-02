@@ -187,7 +187,7 @@ export default {
         if (term.length < 2) return reply([]);
         return reply(
           await list(
-            "SELECT id,nome,endereco FROM clientes WHERE instr(lower(nome||' '||coalesce(endereco,'')),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM paradas WHERE cliente=clientes.id AND (rota=? OR (feito IS NULL AND adiado IS NULL))) ORDER BY nome LIMIT 40",
+            "SELECT id,nome,endereco FROM clientes WHERE excluido_em IS NULL AND instr(lower(nome||' '||coalesce(endereco,'')),lower(?))>0 AND NOT EXISTS(SELECT 1 FROM paradas WHERE cliente=clientes.id AND (rota=? OR (feito IS NULL AND adiado IS NULL))) ORDER BY nome LIMIT 40",
             term,
             token,
           ),
@@ -233,7 +233,7 @@ export default {
         if (action === "adicionar") {
           try {
             result = await query(
-              "INSERT INTO paradas(rota,cliente,ordem) SELECT ?,id,(SELECT coalesce(max(ordem),0)+1 FROM paradas WHERE rota=?) FROM clientes WHERE id=? AND " +
+              "INSERT INTO paradas(rota,cliente,ordem) SELECT ?,id,(SELECT coalesce(max(ordem),0)+1 FROM paradas WHERE rota=?) FROM clientes WHERE excluido_em IS NULL AND id=? AND " +
                 open,
               token,
               token,
@@ -624,6 +624,29 @@ export default {
         ),
       });
     if (path === "/api/cliente" && body) {
+      if (body.excluir === true) {
+        if (!Number.isSafeInteger(body.id))
+          return reply({ error: "Cliente inválido." }, 400);
+        const result = await query(
+          `UPDATE clientes SET excluido_em=datetime('now')
+           WHERE id=? AND excluido_em IS NULL AND NOT EXISTS (
+             SELECT 1 FROM paradas p JOIN rotas r ON r.id=p.rota
+             WHERE p.cliente=clientes.id AND p.feito IS NULL AND p.adiado IS NULL
+             AND r.concluido IS NULL AND r.expira>=?
+           )`,
+          body.id,
+          today,
+        ).run();
+        return result.meta.changes
+          ? reply(true)
+          : reply(
+              {
+                error:
+                  "Cliente indisponível ou com coleta pendente em um roteiro ativo.",
+              },
+              409,
+            );
+      }
       const {
         id,
         nome,

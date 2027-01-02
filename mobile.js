@@ -28,7 +28,7 @@ export async function mobile({
       stops,
       today,
       clients: await list(
-        "SELECT id,nome,endereco,lat,lng,contato,pix FROM clientes ORDER BY nome",
+        "SELECT id,nome,endereco,lat,lng,contato,pix FROM clientes WHERE excluido_em IS NULL ORDER BY nome",
       ),
     });
   }
@@ -104,7 +104,7 @@ export async function mobile({
   } else if (!Number.isSafeInteger(cliente)) return invalid();
   else if (acao === "adicionar") {
     statement = query(
-      "INSERT OR IGNORE INTO paradas(rota,cliente,ordem) SELECT ?,id,(SELECT coalesce(max(ordem),0)+1 FROM paradas WHERE rota=?) FROM clientes WHERE id=? AND NOT EXISTS(SELECT 1 FROM paradas WHERE rota=? AND cliente=?) AND " +
+      "INSERT OR IGNORE INTO paradas(rota,cliente,ordem) SELECT ?,id,(SELECT coalesce(max(ordem),0)+1 FROM paradas WHERE rota=?) FROM clientes WHERE excluido_em IS NULL AND id=? AND NOT EXISTS(SELECT 1 FROM paradas WHERE rota=? AND cliente=?) AND " +
         active,
       rota,
       rota,
@@ -163,4 +163,3 @@ export async function mobile({
     ]);
   }
 }
-
