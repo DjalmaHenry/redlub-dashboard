@@ -453,6 +453,10 @@ function orderStops(clients) {
   }
   return { stops, elapsed: clock - start, late };
 }
+const clientNames = new Intl.Collator("pt-BR", {
+  sensitivity: "base",
+  numeric: true,
+});
 function draw() {
   const draftSaved = saveDraft();
   const all = data.clientes.filter(
@@ -463,6 +467,7 @@ function draw() {
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+  all.sort((a, b) => clientNames.compare(a.nome.trim(), b.nome.trim()));
   const groups = {
     Todos: all,
     Vencidos: all.filter((c) => c.vence && c.vence < day),
