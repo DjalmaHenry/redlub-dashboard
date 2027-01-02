@@ -652,7 +652,9 @@ function edit(c) {
       .join("") +
     '<small class="origin" id="cep-status" role="status"></small><div class="row"><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=' +
     encodeURIComponent([c.nome, c.regiao, "PE"].join(" ")) +
-    '">Google Maps</a><button type="button" id="pick">Fixar no mapa</button><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
+    '">Google Maps</a>' +
+    (c.id ? "" : '<button type="button" id="pick">Fixar no mapa</button>') +
+    '<button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form>';
   dialog.showModal();
   const form = dialog.querySelector("form");
   if (c.id) {
@@ -727,12 +729,12 @@ function edit(c) {
     dialog.close();
   };
   map.picked = c.lat != null ? { lat: c.lat, lng: c.lng } : null;
-  $("#pick").onclick = () => {
+  form.querySelector("#pick")?.addEventListener("click", () => {
     dialog.close();
     map.picking = true;
     map.getContainer().classList.add("picking");
     if (!streetMode) $(".map-tools button:last-child").click();
-  };
+  });
   $("dialog form").onsubmit = async (e) => {
     e.preventDefault();
     const obj = Object.fromEntries(new FormData(e.target));
