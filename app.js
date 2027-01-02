@@ -772,11 +772,11 @@ function edit(c) {
   };
 }
 function printListing(items) {
-  const doc = new jsPDF({ format: "a4", orientation: "landscape", unit: "mm" });
+  const doc = new jsPDF({ format: "a4", orientation: "portrait", unit: "mm" });
   const margin = 12;
   const pageHeight = doc.internal.pageSize.getHeight();
   const pageBottom = pageHeight - 16;
-  const widths = [57, 80, 66, 35, 35];
+  const widths = [41, 56, 35, 26, 28];
   const labels = [
     "Cliente",
     "Endereço",
@@ -833,7 +833,7 @@ function printListing(items) {
     const lineCount = Math.max(...cells.map((lines) => lines.length));
     const rowHeight = lineCount * 4 + 4;
     if (y + rowHeight > pageBottom) {
-      doc.addPage("a4", "landscape");
+      doc.addPage("a4", "portrait");
       header();
     }
     for (let offset = 0; offset < lineCount;) {
@@ -854,7 +854,7 @@ function printListing(items) {
       doc.line(margin, y, margin + totalWidth, y);
       offset += size;
       if (offset < lineCount) {
-        doc.addPage("a4", "landscape");
+        doc.addPage("a4", "portrait");
         header();
       }
     }
@@ -1916,3 +1916,4 @@ function paidReport() {
     }
   };
 }
+
